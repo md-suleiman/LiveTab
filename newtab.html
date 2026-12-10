@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>New Tab</title>
+<link rel="icon" type="image/png" sizes="32x32" href="icons/32.png">
+<link rel="stylesheet" href="newtab.css">
+<script src="state.js"></script>
+<script src="startup.js"></script>
+</head>
+<body>
+<div id="poster" aria-hidden="true"></div>
+<video id="wallpaper" muted loop playsinline preload="auto" disablepictureinpicture disableremoteplayback aria-hidden="true"></video>
+<canvas id="still" aria-hidden="true"></canvas>
+<script src="wallpaper.js"></script>
+<main>
+  <header class="clock-area"><time id="clock"><span class="clock-face"><span id="clock-digits"></span><span id="clock-period" hidden></span></span></time><div id="date"></div></header>
+  <form class="search" id="search" role="search">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" aria-hidden="true"><circle cx="10.7" cy="10.7" r="6.4"/><path d="m15.5 15.5 5 5" stroke-linecap="round"/></svg>
+    <input type="text" id="query" placeholder="Search the web" aria-label="Search the web" autocomplete="off" spellcheck="false">
+  </form>
+  <section class="shortcuts" aria-label="Shortcuts"><div id="scroll"><div id="grid"></div></div></section>
+</main>
+<dialog id="editor" aria-labelledby="editor-title">
+  <form id="edit-form">
+    <h1 id="editor-title">Add shortcut</h1>
+    <label for="name">Name</label><input id="name" maxlength="80" required autocomplete="off">
+    <label for="url">URL</label><input id="url" maxlength="4096" required autocomplete="off" spellcheck="false" placeholder="https://example.com">
+    <div id="error" role="alert" hidden></div>
+    <div class="actions"><button type="button" id="remove" class="remove" hidden>Delete</button><span></span><button type="button" id="cancel">Cancel</button><button type="submit" class="primary">Save</button></div>
+  </form>
+</dialog>
+<script src="site-icons.js"></script>
+<script src="newtab.js"></script>
+</body>
+</html>
