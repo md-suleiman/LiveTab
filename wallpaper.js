@@ -4,7 +4,26 @@
   video.muted=true;video.defaultMuted=true;
   let generation=0,objectURL=null,loaded=false,windowActive=true,active=null,frameRequest=0,frameTimer=0;
   const ctx=still.getContext('2d',{alpha:false});
-  const canAnimate=()=>!document.hidden&&windowActive;
+  let tabActive=true, minimized=false;
+  const canAnimate=()=>!document.hidden && windowActive && tabActive && !minimized;
+  // Tab activation also covers transitions where the compositor keeps a
+  // background tab visible briefly for a thumbnail.
+  if (chrome.tabs?.onActivated) {
+    let ownTab, lastActivation;
+    chrome.tabs.onActivated.addListener(info=>{
+      lastActivation=info;
+      if (ownTab && info.windowId===ownTab.windowId) {
+        tabActive=info.tabId===ownTab.id;
+        syncPlayback();
+      }
+    });
+    chrome.tabs.getCurrent(tab=>{
+      if (!tab || chrome.runtime.lastError) return;
+      ownTab=tab;
+      tabActive=lastActivation?.windowId===tab.windowId ? lastActivation.tabId===tab.id : tab.active;
+      syncPlayback();
+    });
+  }
   function cancelReveal(){
     if(frameRequest&&video.cancelVideoFrameCallback)video.cancelVideoFrameCallback(frameRequest);
     if(frameTimer)clearTimeout(frameTimer);frameRequest=frameTimer=0;
@@ -52,7 +71,12 @@
   });
   video.addEventListener('canplay',syncPlayback);
   video.addEventListener('playing',revealVideo);
-  video.addEventListener('error',()=>{cancelReveal();video.classList.remove('ready');});
+  function showFallback() {
+    cancelReveal();
+    video.classList.remove('ready');
+    if (!LT.poster(LT.wallpaper())) showPoster(LT.builtIn);
+  }
+  video.addEventListener('error',showFallback);
   document.addEventListener('visibilitychange',syncPlayback);
   window.addEventListener('pageshow',syncPlayback);
   window.addEventListener('pagehide',()=>{captureStill();cancelReveal();video.pause();video.classList.remove('ready');active=false;});
@@ -63,9 +87,14 @@
     chrome.windows.onFocusChanged.addListener(id=>{
       lastFocus=id;if(ownWindow!==null){windowActive=id===ownWindow;syncPlayback();}
     });
+    chrome.windows.onBoundsChanged?.addListener(w=>{
+      if(w.id!==ownWindow) return;
+      minimized=w.state==='minimized';
+      syncPlayback();
+    });
     chrome.windows.getCurrent(w=>{
       if(chrome.runtime?.lastError||!w)return;
-      ownWindow=w.id;windowActive=lastFocus===null?w.focused:lastFocus===ownWindow;syncPlayback();
+      minimized=w.state==='minimized';ownWindow=w.id;windowActive=lastFocus===null?w.focused:lastFocus===ownWindow;syncPlayback();
     });
   }else{
     window.addEventListener('blur',()=>{windowActive=false;syncPlayback();});
@@ -87,7 +116,7 @@
       }
       if(g!==generation)return;
       video.src=source;loaded=true;syncPlayback();
-    }catch(e){console.warn('LiveTab wallpaper:',e.message);}
+    }catch(e){if(g===generation)showFallback();console.warn('LiveTab wallpaper:',e.message);}
   }
   window.addEventListener('storage',e=>{if(e.key===LT.keys.wallpaper||e.key===null)load(LT.wallpaper());});
   load(LT.wallpaper());

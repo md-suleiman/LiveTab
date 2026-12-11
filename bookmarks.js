@@ -1,0 +1,54 @@
+'use strict';
+
+// Existing flat records keep their IDs and storage key. A folder owns its children.
+const Bookmarks = (() => {
+  const isFolder = item => Array.isArray(item?.children);
+  function read() {
+    const raw = localStorage.getItem(LT.keys.links);
+    const entries = raw === null ? [] : JSON.parse(raw);
+    const ids = new Set();
+    function validate(item, inFolder) {
+      if (!item || typeof item.id !== 'string' || !item.id || ids.has(item.id) || typeof item.name !== 'string') return false;
+      ids.add(item.id);
+      if (isFolder(item)) return !inFolder && item.children.every(child => validate(child, true));
+      if (typeof item.url !== 'string' || !/^https?:\/\//i.test(item.url)) return false;
+      try { LT.webURL(item.url); return true; } catch { return false; }
+    }
+    if (!Array.isArray(entries) || !entries.every(item => validate(item, false))) throw Error('Unreadable shortcuts');
+    return entries;
+  }
+  function locate(entries, id) {
+    for (const list of [entries, ...entries.filter(isFolder).map(folder => folder.children)]) {
+      const index = list.findIndex(item => item.id === id);
+      if (index >= 0) return {list, index, item:list[index]};
+    }
+    throw Error('This shortcut changed in another tab. Please try again.');
+  }
+  function move(entries, id, intent) {
+    const source = locate(entries, id);
+    if (id === intent.target || id === intent.parent) return;
+    const destination = intent.parent ? locate(entries, intent.parent).item.children : entries;
+    if (!destination || (destination !== entries && isFolder(source.item))) throw Error('Groups cannot be nested.');
+    if (intent.target && !destination.some(item => item.id === intent.target)) throw Error('The destination changed.');
+    source.list.splice(source.index, 1);
+    const index = intent.target ? destination.findIndex(item => item.id === intent.target) + Number(intent.after) : destination.length;
+    destination.splice(index, 0, source.item);
+  }
+  function group(entries, sourceId, targetId, name) {
+    const source = locate(entries, sourceId), target = locate(entries, targetId);
+    if (sourceId === targetId || target.list !== entries || isFolder(source.item) || isFolder(target.item)) throw Error('The destination changed.');
+    source.list.splice(source.index, 1);
+    entries.splice(entries.indexOf(target.item), 1, {id:LT.id(), name, children:[target.item, source.item]});
+  }
+  async function change(operation) {
+    return navigator.locks.request(LT.keys.links, () => {
+      let entries;
+      try { entries = read(); } catch { throw Error('Saved shortcuts could not be read. Your stored data has been preserved.'); }
+      operation(entries);
+      const next = entries.filter(item => !isFolder(item) || item.children.length);
+      LT.write(LT.keys.links, next);
+      return next;
+    });
+  }
+  return {read, change, move, group, isFolder, locate};
+})();

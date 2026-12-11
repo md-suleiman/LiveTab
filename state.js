@@ -1,7 +1,7 @@
 'use strict';
 // Shared local settings; synchronous reads let the wallpaper start before UI setup.
 const LT = (() => {
-  const keys = {wallpaper:'livetab.wallpaper', clock:'livetab.clock', links:'livetab.links'};
+  const keys = {wallpaper:'livetab.wallpaper', clock:'livetab.clock', links:'livetab.links', openNew:'livetab.openNew'};
   const builtIn = {kind:'builtin'};
   const defaults = {format:'24', seconds:true};
   function read(key, fallback) {
@@ -13,11 +13,11 @@ const LT = (() => {
     const w=read(keys.wallpaper,builtIn);
     return w && ['builtin','blob','url'].includes(w.kind) ? w : builtIn;
   }
-  function clock() { return {...defaults,...read(keys.clock,{})}; }
-  function links() {
-    const a=read(keys.links,[]);
-    return Array.isArray(a) ? a.filter(x=>x && typeof x.id==='string' && typeof x.name==='string' && /^https?:\/\//i.test(x.url||'')) : [];
+  function clock() {
+    const value=read(keys.clock,defaults);
+    return {format:value.format==='12'?'12':'24',seconds:typeof value.seconds==='boolean'?value.seconds:defaults.seconds};
   }
+  const openNew = () => read(keys.openNew,false) === true;
   function webURL(s) {
     s=s.trim(); if(!s || /\s/.test(s)) throw Error('Enter a valid website URL.');
     if (!/^[a-z][a-z\d+.-]*:\/\//i.test(s)) s='https://'+s;
@@ -54,5 +54,5 @@ const LT = (() => {
     if(w.kind==='builtin') return 'assets/wallpaper.jpg';
     return typeof w.poster==='string' && /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(w.poster) ? w.poster : '';
   }
-  return {keys,defaults,builtIn,wallpaper,clock,links,write,webURL,videoURL,getBlob,putBlob,deleteBlob,poster,id};
+  return {keys,defaults,builtIn,wallpaper,clock,openNew,write,webURL,videoURL,getBlob,putBlob,deleteBlob,poster,id};
 })();

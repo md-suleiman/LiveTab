@@ -1,8 +1,7 @@
 'use strict';
 // Site marks are resolved from bookmark URLs, never inserted as default shortcuts.
 // Prefer scalable standalone marks for supported brands; fall back to the real
-// browser/site favicon for every other site. Only opaque square favicon artwork
-// gets a circular mask. SVG marks and inherently non-square artwork are not cropped.
+// browser/site favicon for every other site. Keep the original artwork shape.
 const LTIcons=(()=>{
   const cache=new Map(), blankIcons=new Map();
   const brandCDN='https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/';
@@ -15,8 +14,9 @@ const LTIcons=(()=>{
     if(matches(h,'discord.com')||matches(h,'discord.gg')||matches(h,'discordapp.com'))return [brandCDN+'discord.svg'];
     if(h==='gemini.google.com')return [lobeCDN+'gemini-color.svg'];
     if(matches(h,'chatgpt.com')||h==='chat.openai.com')return [brandCDN+'chatgpt.svg'];
-    if(h==='mail.google.com'||matches(h,'gmail.com'))return [brandCDN+'gmail.svg'];
-    if(matches(h,'github.com'))return [brandCDN+'github-light.svg'];
+    if(h==='mail.google.com'||matches(h,'gmail.com'))return ['https://ssl.gstatic.com/ui/v1/icons/mail/rfr/gmail.ico',brandCDN+'gmail.svg'];
+    if(matches(h,'github.com'))return ['https://github.githubassets.com/favicons/favicon-dark.svg',brandCDN+'github-light.svg'];
+    if(matches(h,'youtube.com')||h==='youtu.be')return [brandCDN+'youtube.svg'];
     if(matches(h,'leetcode.com'))return [brandCDN+'leetcode.svg'];
     if(matches(h,'udemy.com'))return [brandCDN+'udemy.svg'];
     if(matches(h,'neetcode.io'))return [brandCDN+'neetcode.svg'];
@@ -41,15 +41,7 @@ const LTIcons=(()=>{
     const ctx=c.getContext('2d',{willReadFrequently:true});ctx.drawImage(img,0,0,64,64);return ctx.getImageData(0,0,64,64).data;
   }catch{return null;}}
   function fingerprint(img){const px=pixels(img);if(!px)return null;let hash=2166136261;for(const n of px){hash^=n;hash=Math.imul(hash,16777619);}return hash>>>0;}
-  function boxed(img,assumeOpaque){
-    const w=img.naturalWidth,h=img.naturalHeight;
-    if(Math.abs(w/h-1)>.12)return false;
-    const px=pixels(img);if(!px)return assumeOpaque;
-    // Check a small area of every corner instead of a single edge pixel.
-    const corners=[[0,0],[59,0],[0,59],[59,59]];
-    return corners.every(([x,y])=>{let opaque=0;for(let dy=0;dy<5;dy++)for(let dx=0;dx<5;dx++)if(px[((y+dy)*64+x+dx)*4+3]>235)opaque++;return opaque>=22;});
-  }
-  function make(src,img,kind){return {src,img,kind,round:boxed(img,kind!=='brand')};}
+  function make(src,img,kind){return {src,img,kind};}
   function faviconURL(url,size){
     if(!globalThis.chrome?.runtime?.getURL)return null;
     const u=new URL(chrome.runtime.getURL('/_favicon/'));u.searchParams.set('pageUrl',url);u.searchParams.set('size',String(size));return u.href;
@@ -81,20 +73,78 @@ const LTIcons=(()=>{
       remoteIcon(u.origin+'/favicon.ico','site')
     ]);
     const candidates=[native,google,site].filter(Boolean);
-    const originalShape=matches(host,'youtube.com')||host==='youtu.be'||matches(host,'tinkercad.com');
-    if(originalShape)candidates.forEach(i=>i.round=false);
-    // Prefer large icons with transparent corners, but keep the site's artwork.
-    // Chrome's real cached icon wins a tie. An unknown website uses its own
-    // favicon rather than an invented brand match.
-    const score=i=>Math.min(128,size(i))+(i.round?0:20)+(i.kind==='native'?7:i.kind==='site'?3:0);
+    const score=i=>Math.min(128,size(i))+(i.kind==='site'?9:i.kind==='native'?6:0);
     candidates.sort((a,b)=>score(b)-score(a));
     return candidates[0]||null;
   }
-  function resolve(url){
-    const cached=cache.get(url);if(cached&&cached.until>Date.now())return cached.promise;
-    const item={until:Date.now()+5*60*1000};
-    item.promise=resolveUncached(url).then(icon=>{if(!icon)item.until=Date.now()+15000;return icon;},()=>{item.until=Date.now()+15000;return null;});
-    cache.set(url,item);return item.promise;
+  const lifetime = 7*24*60*60*1000;
+  // Store only small rasterized icons, keyed by origin. Tainted canvases
+  // fall back to the browser's HTTP image cache.
+  function thumbnail(icon) {
+    const img=icon.img, canvas=document.createElement('canvas');
+    const ratio=128/Math.max(img.naturalWidth,img.naturalHeight);
+    const scale=/\.svg(?:[?#]|$)/i.test(icon.src) ? ratio : Math.min(1,ratio);
+    const width=canvas.width=Math.max(1,Math.round(img.naturalWidth*scale));
+    const height=canvas.height=Math.max(1,Math.round(img.naturalHeight*scale));
+    const ctx=canvas.getContext('2d',{willReadFrequently:true});
+    ctx.drawImage(img,0,0,width,height);
+    const pixels=ctx.getImageData(0,0,width,height);
+    let left=width, top=height, right=-1, bottom=-1;
+    for (let y=0;y<height;y++) {
+      for (let x=0;x<width;x++) {
+        if (!pixels.data[4*(y*width+x)+3]) continue;
+        left=Math.min(left,x); right=Math.max(right,x);
+        top=Math.min(top,y); bottom=Math.max(bottom,y);
+      }
+    }
+    if (right<0) return null;
+    if (left || top || right<width-1 || bottom<height-1) {
+      canvas.width=right-left+1; canvas.height=bottom-top+1;
+      ctx.putImageData(pixels,-left,-top);
+    }
+    return canvas.toDataURL('image/png');
+  }
+  async function cachedIcon(url) {
+    const origin = new URL(url).origin;
+    let disk, previous;
+    try {
+      disk = await caches.open('livetab-icons');
+      previous = await disk.match(origin);
+      if (previous && Date.now()-Number(previous.headers.get('saved')) < lifetime) {
+        const src = await previous.text();
+        return make(src,await fetchImage(src),'cached');
+      }
+    } catch { /* Browser storage is optional. */ }
+    const icon = await resolveUncached(url);
+    if (!icon) {
+      if (previous && !previous.bodyUsed) {
+        const src = await previous.text();
+        return make(src,await fetchImage(src),'cached');
+      }
+      return null;
+    }
+    if (disk) try {
+      const src=thumbnail(icon);
+      if (!src) return null;
+      await disk.put(origin,new Response(src,{headers:{saved:String(Date.now())}}));
+      const keys=await disk.keys();
+      if (keys.length>256) await Promise.all(keys.slice(0,keys.length-256).map(key=>disk.delete(key)));
+      return make(src,await fetchImage(src),icon.kind);
+    } catch { /* Cross-origin artwork remains usable in the current tab. */ }
+    return icon;
+  }
+  function resolve(url) {
+    const origin=new URL(url).origin, now=Date.now();
+    const hit=cache.get(origin);
+    if (hit && hit.until>now) return hit.promise;
+    if (cache.size>=256) cache.delete(cache.keys().next().value);
+    const item={until:now+lifetime};
+    item.promise=cachedIcon(url).catch(()=>null).then(icon=>{
+      if (!icon) item.until=Date.now()+15000;
+      return icon;
+    });
+    cache.set(origin,item);
+    return item.promise;
   }
   return {resolve};
 })();

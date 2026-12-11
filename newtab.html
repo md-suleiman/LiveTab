@@ -7,6 +7,7 @@
 <title>New Tab</title>
 <link rel="icon" type="image/png" sizes="32x32" href="icons/32.png">
 <link rel="stylesheet" href="newtab.css">
+<link rel="stylesheet" href="shelf.css">
 <script src="state.js"></script>
 <script src="startup.js"></script>
 </head>
@@ -23,16 +24,21 @@
   </form>
   <section class="shortcuts" aria-label="Shortcuts"><div id="scroll"><div id="grid"></div></div></section>
 </main>
-<dialog id="editor" aria-labelledby="editor-title">
+<section id="folder" class="glass" role="dialog" aria-labelledby="folder-name" hidden><h2 id="folder-name"></h2><div id="contents"></div></section>
+<div id="menu" class="glass" hidden><button id="modify" type="button">Edit</button><button id="remove" type="button">Remove</button></div>
+<div id="notice" class="glass" role="status" hidden></div>
+<dialog id="editor" aria-labelledby="name-label">
   <form id="edit-form">
-    <h1 id="editor-title">Add shortcut</h1>
-    <label for="name">Name</label><input id="name" maxlength="80" required autocomplete="off">
-    <label for="url">URL</label><input id="url" maxlength="4096" required autocomplete="off" spellcheck="false" placeholder="https://example.com">
+    <label id="name-label" for="name">Name</label><input id="name" maxlength="80" required autocomplete="off">
+    <div id="url-field"><label for="url">URL</label><input id="url" maxlength="4096" required autocomplete="off" spellcheck="false" placeholder="https://example.com"></div>
     <div id="error" role="alert" hidden></div>
-    <div class="actions"><button type="button" id="remove" class="remove" hidden>Delete</button><span></span><button type="button" id="cancel">Cancel</button><button type="submit" class="primary">Save</button></div>
+    <div class="actions"><span></span><button type="button" id="cancel">Cancel</button><button type="submit" class="primary">Save</button></div>
   </form>
 </dialog>
 <script src="site-icons.js"></script>
+<script src="bookmarks.js"></script>
+<script src="shelf.js"></script>
+<script src="sorting.js"></script>
 <script src="newtab.js"></script>
 </body>
 </html>

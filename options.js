@@ -8,7 +8,7 @@
   function refresh(){
     const w=LT.wallpaper(), c=LT.clock();$('video-url').value=w.url||'';
     $('source').textContent=w.kind==='builtin'?'Default wallpaper':w.kind==='blob'?(w.name||'Saved video'):'Video URL';
-    $('source').title=$('source').textContent;$('format').value=c.format;$('seconds').checked=!!c.seconds;
+    $('source').title=$('source').textContent;$('format').value=c.format;$('seconds').checked=!!c.seconds;$('open-new').checked=LT.openNew();
   }
   async function probe(src, timeout=18000){
     const v=document.createElement('video');v.preload='auto';v.muted=true;v.playsInline=true;
@@ -49,8 +49,9 @@
   });
   function saveClock(){try{LT.write(LT.keys.clock,{format:$('format').value,seconds:$('seconds').checked});status('');}catch(e){status('Could not save settings.',true);}}
   $('format').addEventListener('change',saveClock);$('seconds').addEventListener('change',saveClock);
+  $('open-new').addEventListener('change',()=>{try { LT.write(LT.keys.openNew,$('open-new').checked); } catch { refresh(); status('Could not save settings.',true); }});
   $('reset').addEventListener('click',async()=>{
-    if(busy)return;try{await commit(LT.builtIn);LT.write(LT.keys.clock,LT.defaults);refresh();status('Defaults restored.');}catch(e){status(e.message,true);}
+    if(busy)return;try{await commit(LT.builtIn);refresh();status('Original wallpaper restored.');}catch(e){status(e.message,true);}
   });
-  window.addEventListener('storage',e=>{if(!busy&&(e.key===LT.keys.clock||e.key===LT.keys.wallpaper||e.key===null))refresh();});refresh();
+  window.addEventListener('storage',e=>{if(!busy&&(e.key===LT.keys.clock||e.key===LT.keys.openNew||e.key===LT.keys.wallpaper||e.key===null))refresh();});refresh();
 })();
