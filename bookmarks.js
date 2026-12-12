@@ -12,7 +12,10 @@ const Bookmarks = (() => {
       ids.add(item.id);
       if (isFolder(item)) return !inFolder && item.children.every(child => validate(child, true));
       if (typeof item.url !== 'string' || !/^https?:\/\//i.test(item.url)) return false;
-      try { LT.webURL(item.url); return true; } catch { return false; }
+      try {
+        const url=new URL(item.url);
+        return !!url.hostname && !url.username && !url.password;
+      } catch { return false; }
     }
     if (!Array.isArray(entries) || !entries.every(item => validate(item, false))) throw Error('Unreadable shortcuts');
     return entries;

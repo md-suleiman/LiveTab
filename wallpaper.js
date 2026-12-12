@@ -66,6 +66,9 @@
   function syncPlayback(){
     const next=canAnimate();
     if(!next){
+      // Chrome can activate another tab without a DOM blur or visibility
+      // change. Share that transition with any active pointer gesture.
+      if (active!==false) document.dispatchEvent(new Event('livetabinactive'));
       cancelReveal();
       // A separate canvas/ordinary image survives video overlay suspension.
       if(active!==false||!still.classList.contains('ready'))captureStill();

@@ -2,26 +2,30 @@
 
 (() => {
   const {grid, scroll, popup, inside} = Shelf;
-  let press, drag, frame, suppressClick = false;
+  const threshold = 4;
+  const motion = new WeakMap();
+  let press, drag, frame, activation;
   const within = (x,y,r) => x>=r.left && x<=r.right && y>=r.top && y<=r.bottom;
 
   // Hit testing uses the original slots in scroll-content coordinates. The visual
-  // translations below never change those slots or the stored order.
+  // marker and ghost never change those slots or the stored order.
   function snapshot(container, viewport) {
     const origin = viewport.getBoundingClientRect();
     return [...container.children].map(node => {
       const r = node.getBoundingClientRect();
-      return {node,id:node.dataset.id,left:r.left-origin.left+viewport.scrollLeft,
-        top:r.top-origin.top+viewport.scrollTop,width:r.width,height:r.height};
+      // Subtract a running FLIP's translation, without forcing it to finish.
+      const offset = motion.has(node) ? new DOMMatrixReadOnly(getComputedStyle(node).transform) : null;
+      return {node,id:node.dataset.id,left:r.left-origin.left+viewport.scrollLeft-(offset?.m41||0),
+        top:r.top-origin.top+viewport.scrollTop-(offset?.m42||0),width:r.width,height:r.height};
     });
   }
   function start(e) {
-    for (const node of document.querySelectorAll('#folder,.tile')) {
-      for (const animation of node.getAnimations()) animation.finish();
-    }
+    try { document.documentElement.setPointerCapture(e.pointerId); }
+    catch { release(); return false; }
     const source = press.node;
     drag = {mode:'dragging',source,revision:Shelf.revision(),id:source.dataset.id,group:source.classList.contains('folder'), x:e.clientX,y:e.clientY,
       main:snapshot(grid,scroll), inner:snapshot(inside,inside), from:inside.contains(source)?Shelf.folderId():null};
+    drag.shelfBounds=scroll.getBoundingClientRect();
     // Pulling out the final member also vacates its parent slot.
     if (drag.from && drag.inner.length===1) drag.emptyParent=drag.main.find(slot=>slot.id===drag.from);
     drag.ghost = source.cloneNode(true);
@@ -29,16 +33,15 @@
     const style=getComputedStyle(source);
     for (const prop of ['width','height','--logo','--hover']) drag.ghost.style.setProperty(prop,style.getPropertyValue(prop));
     drag.ghost.tabIndex=-1;
+    drag.ghost.querySelector('.label')?.remove();
     drag.ghost.removeAttribute('href'); drag.ghost.setAttribute('aria-hidden','true');
     document.body.append(drag.ghost);
     drag.marker = document.createElement('div');
     drag.marker.className='slot-marker'; drag.marker.hidden=true;
+    drag.marker.setAttribute('aria-hidden','true');
     document.body.append(drag.marker);
     source.classList.add('sorting');
     document.documentElement.classList.add('is-sorting');
-    try { document.documentElement.setPointerCapture(e.pointerId); }
-    catch { finish(); return false; }
-    suppressClick=true;
     return true;
   }
   function cancelHold() {
@@ -47,14 +50,12 @@
   }
   function clearProjection() {
     drag.emptyParent?.node.classList.remove('vacated');
-    drag.target?.node.classList.remove('merge-ready','swapping');
+    drag.target?.node.classList.remove('merge-ready');
     drag.preview?.remove();
     drag.preview=null;
-    drag.ghost.classList.remove('merging');
+    drag.ghost.classList.remove('merging','exchanging');
     drag.marker.hidden=true;
-    drag.marker.classList.remove('exchange');
-    for (const slot of drag.projected || []) slot.node.style.translate='';
-    drag.projected=null;
+    drag.marker.className='slot-marker';
     drag.target=null;
     drag.intent=null;
     drag.mode='dragging';
@@ -83,72 +84,57 @@
       drag.preview=preview;
     },1000);
   }
-  function slotAt(index, slots, main) {
-    if (slots[index]) return slots[index];
-    const first=slots[0];
-    const style=getComputedStyle(main?grid:inside);
-    const cols=main?2:style.gridTemplateColumns.split(' ').length;
-    const [col,row]=main?Shelf.cell(index):[index%cols+1,Math.floor(index/cols)+1];
-    return {...first,left:first.left+(col-1)*(first.width+parseFloat(style.columnGap)),
-      top:first.top+(row-1)*(first.height+parseFloat(style.rowGap))};
-  }
-  function mark(dest,viewport) {
-    const bounds=viewport.getBoundingClientRect(), el=drag.marker;
-    const left=bounds.left+dest.left-viewport.scrollLeft;
-    const top=bounds.top+dest.top-viewport.scrollTop;
-    el.style.setProperty('--hover',getComputedStyle(viewport).getPropertyValue('--hover'));
+  // Previews are overlays. Even a slow journey across five edges and four
+  // centers is not an instruction to move any of the tiles along the way.
+  // Only a committed drop supplies a new layout for FLIP to animate.
+  function mark(slot,viewport,bounds) {
+    const el=drag.marker;
+    const left=bounds.left+slot.left-viewport.scrollLeft;
+    const top=bounds.top+slot.top-viewport.scrollTop;
+    if (left===drag.markerLeft && top===drag.markerTop && !el.hidden) return;
+    drag.markerLeft=left; drag.markerTop=top;
     el.style.left=left+'px'; el.style.top=top+'px';
-    el.style.width=dest.width+'px'; el.style.height=dest.height+'px';
-    el.hidden=!within(left+dest.width/2,top+dest.height/2,bounds);
+    el.style.width=slot.width+'px'; el.style.height=slot.height+'px';
+    el.hidden=false;
   }
-  function translate(slot,dest) {
-    slot.node.style.translate=(dest.left-slot.left)+'px '+(dest.top-slot.top)+'px';
-  }
-  // Exactly one mode owns the preview and the corresponding write. A hold
-  // is only a timer until it replaces that mode. No order is mutated here.
-  function exchange(slots,slot,viewport) {
+  function exchange(slot,viewport,bounds) {
     if (drag.mode!=='swap' || drag.target!==slot) {
       clearProjection();
       drag.mode='swap';
       drag.target=slot;
       drag.intent={target:slot.id};
-      drag.projected=[slot];
-      slot.node.classList.add('swapping');
-      translate(slot,slots.find(s=>s.id===drag.id));
       drag.marker.classList.add('exchange');
+      drag.marker.style.setProperty('--hover',getComputedStyle(viewport).getPropertyValue('--hover'));
+      drag.ghost.classList.add('exchanging');
     }
-    mark(slot,viewport);
+    mark(slot,viewport,bounds);
   }
-  function insert(slots,position,main,viewport) {
-    if (drag.mode!=='insert' || drag.projected!==slots || drag.position!==position) {
+  function insert(slot,after,main,viewport,bounds,side) {
+    const edge=!slot.id?'bottom':side?(after?'right':'left'):(after?'bottom':'top');
+    if (drag.mode!=='insert' || drag.target!==slot || drag.edge!==edge) {
       clearProjection();
       drag.mode='insert';
-      drag.projected=slots;
-      drag.position=position;
+      drag.target=slot;
+      drag.edge=edge;
       if (main) drag.emptyParent?.node.classList.add('vacated');
-      const remains=slot=>slot.id!==drag.id && slot!==drag.emptyParent;
-      const sequence=slots.filter(remains);
-      const index=slots.slice(0,position).filter(remains).length;
-      drag.intent={parent:main?null:Shelf.folderId(),target:sequence[index]?.id||null,after:false};
-      sequence.splice(index,0,null);
-      sequence.forEach((slot,i)=>{
-        const dest=slotAt(i,slots,main);
-        if (!slot) drag.destination=dest;
-        else if (slot!==dest) translate(slot,dest);
-      });
+      const slots=main?drag.main:drag.inner;
+      const position=!slot.id?1:slots.indexOf(slot)+Number(after);
+      const before=slots.slice(position).find(s=>s.id!==drag.id && s!==drag.emptyParent);
+      drag.intent={parent:main?null:Shelf.folderId(),target:before?.id||null,after:false};
+      drag.marker.classList.add('insertion',edge);
     }
-    mark(drag.destination,viewport);
+    mark(slot,viewport,bounds);
   }
   function invalidate() {
     cancelHold();
-    clearProjection();
+    if (drag.mode!=='dragging') clearProjection();
   }
   function update() {
     const {x,y}=drag;
     drag.ghost.style.transform='translate3d('+x+'px,'+y+'px,0) translate(-50%,-38%)';
     const main=popup.hidden || !within(x,y,popup.getBoundingClientRect());
     const viewport=main?scroll:inside, slots=main?drag.main:drag.inner;
-    const r=viewport.getBoundingClientRect();
+    const r=main?drag.shelfBounds:viewport.getBoundingClientRect();
     if (!within(x,y,r) || !slots.length || (!main && drag.group)) return invalidate();
     const px=x-r.left+viewport.scrollLeft, py=y-r.top+viewport.scrollTop;
     let best, distance=Infinity;
@@ -162,13 +148,15 @@
     const same=main?!drag.from:!!drag.from;
     // Use a small exit margin so a hand resting on the boundary can't
     // alternate between an insertion and a swap on successive pixels.
-    const margin=(drag.target===best || drag.hold?.slot===best) ? .035 : 0;
+    const locked=(drag.mode!=='insert' && drag.target===best) || drag.hold?.slot===best;
+    const margin=locked ? .035 : 0;
     // A second quick drag can start before the last FLIP has settled.
-    // Accept the painted center as well as the final center, but only
-    // within the same destination cell. Keep all four edges available.
-    const painted=performance.now()-press.time<320 && press.painted.get(best.node);
-    const arriving=painted && Math.abs(x-painted.x)<best.width*.23 &&
-      Math.abs(y-painted.y)<best.height*.27 && fx>.1 && fx<.9 && fy>.06 && fy<.85;
+    // Use the center seen on press only inside the nearest logical cell.
+    // In a diagonal exchange the arriving logo can still touch its top
+    // edge. Its center takes priority there until the motion settles.
+    const painted=motion.has(best.node) && press.painted.get(best.node);
+    const arriving=painted && Math.abs(x-painted.x)<best.width*.29 &&
+      Math.abs(y-painted.y)<best.height*.31 && fx>.08 && fx<.92;
     const center=best.id && (arriving ||
       (fx>.26-margin && fx<.74+margin && fy>.10-margin && fy<.69+margin));
     if (center && (best.id===drag.id || best.id===drag.from)) return invalidate();
@@ -178,17 +166,18 @@
       if (drag.target===best && (drag.mode==='create' || drag.mode==='add')) return;
       holdForFolder(best,px,py);
     }
-    if (center && same) return exchange(slots,best,viewport);
+    if (center && same) return exchange(best,viewport,r);
     // At the top or bottom of a column choose vertically. Side edges
     // select before/after explicitly. Folder grids read left to right.
-    const after=main && fx>.25 && fx<.75 ? fy>=.5 : fx>=.5;
-    insert(slots,best.id?slots.indexOf(best)+Number(after):1,main,viewport);
+    const side=!main || fx<.25 || fx>.75;
+    const after=side ? fx>=.5 : fy>=.5;
+    insert(best,after,main,viewport,r,side);
   }
   function autoScroll(time) {
-    if (!drag) return;
+    if (!drag || drag.saving) return;
     const dt=Math.min(32,time-(drag.lastFrame||time)); drag.lastFrame=time;
     const vertical=!popup.hidden && within(drag.x,drag.y,popup.getBoundingClientRect());
-    const view=vertical?inside:scroll, r=view.getBoundingClientRect();
+    const view=vertical?inside:scroll, r=vertical?inside.getBoundingClientRect():drag.shelfBounds;
     if (within(drag.x,drag.y,r)) {
       const pos=vertical?drag.y:drag.x, lo=vertical?r.top:r.left, hi=vertical?r.bottom:r.right;
       const edge=Math.min(42,(hi-lo)/4);
@@ -204,39 +193,67 @@
     press=null;
     cancelAnimationFrame(frame);
     const root=document.documentElement;
-    if (pointer!=null && root.hasPointerCapture(pointer)) root.releasePointerCapture(pointer);
+    if (pointer!=null && root.hasPointerCapture(pointer)) {
+      try { root.releasePointerCapture(pointer); } catch { /* Already cancelled by Chrome. */ }
+    }
+  }
+
+  function settle(node,from,to) {
+    // Retarget from the last painted rectangle. No CSS translation competes
+    // with this transform and a new press never finishes an old animation.
+    const dx=from.left-to.left, dy=from.top-to.top;
+    if (Math.abs(dx)+Math.abs(dy)<.5) return;
+    const animation=node.animate([
+      {transform:'translate('+dx+'px,'+dy+'px)'},{transform:'none'}
+    ],{duration:285,easing:'cubic-bezier(.13,.86,.22,1)'});
+    motion.set(node,animation);
+    animation.onfinish=animation.oncancel=()=>{
+      if (motion.get(node)===animation) motion.delete(node);
+    };
   }
 
   function restore() {
-    // Finish the entire read / reconcile / FLIP sequence in one frame.
-    // Keep the source invisible until its animation starts at the ghost.
-    const previous=new Map([...drag.main,...drag.inner].map(({node,id})=>
-      [id,(node===drag.source && !drag.ghost.hidden ? drag.ghost : node).getBoundingClientRect()]));
-    const pair=drag.mode==='committing' && drag.preview && drag.ghost.hidden
-      ? previous.get(drag.target.id) : null;
-    const root=document.documentElement;
-    root.classList.add('settling');
+    const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const previous=new Map();
+    for (const {node,id} of [...drag.main,...drag.inner]) {
+      const visible=node===drag.source && !drag.ghost.hidden ? drag.ghost : node;
+      previous.set(id,visible.getBoundingClientRect());
+    }
+    const pair=drag.preview && drag.ghost.hidden ? previous.get(drag.target.id) : null;
     clearProjection();
+    // Read all old positions before writing. Keep the original hidden until
+    // its animation is installed, even if the storage lock took several frames.
     Shelf.refresh();
-    if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      for (const node of [...grid.children,...inside.children]) {
+    const nodes=[...grid.children,...inside.children];
+    const boxes=nodes.map(node=>node.getBoundingClientRect());
+    const retarget=[];
+    nodes.forEach((node,i)=>{
+      const before=previous.get(node.dataset.id);
+      const moving=motion.get(node);
+      if (!moving) return;
+      if (node!==drag.source && before && !reduced &&
+          Math.hypot(before.left-boxes[i].left,before.top-boxes[i].top)<.5) return;
+      moving.cancel();
+      motion.delete(node);
+      retarget.push(node);
+    });
+    if (!reduced) {
+      const finalBoxes=new Map(retarget.map(node=>[node,node.getBoundingClientRect()]));
+      nodes.forEach((node,i)=>{
+        if (motion.has(node)) return;
         const from=previous.get(node.dataset.id) || (node.classList.contains('folder') && pair);
-        if (!from?.width) continue;
-        const to=node.getBoundingClientRect(), dx=from.left-to.left, dy=from.top-to.top;
-        if (Math.abs(dx)+Math.abs(dy)<.5) continue;
-        node.animate([{transform:'translate('+dx+'px,'+dy+'px)'},{transform:'none'}],
-          {id:'settle',duration:300,easing:'cubic-bezier(.13,.86,.22,1)'});
-      }
+        if (from?.width) settle(node,from,finalBoxes.get(node)||boxes[i]);
+      });
     }
     drag.source.classList.remove('sorting');
     drag.ghost.remove(); drag.marker.remove();
-    root.classList.remove('settling','is-sorting');
+    document.documentElement.classList.remove('is-sorting');
     drag=null;
   }
 
   async function finish(commit=false) {
-    if (drag?.saving) return;
     release();
+    if (drag?.saving) return;
     if (!drag) return;
     cancelHold();
     drag.saving=true;
@@ -263,53 +280,85 @@
   document.addEventListener('selectstart',e=>{
     if (press || (drag && !drag.saving) || e.target.closest?.('.tile')) e.preventDefault();
   });
+  // Only a released press on the original tile can authorize one native
+  // pointer click. A drag, an aborted press or an unmatched up grants none.
+  // This verdict is independent of pointer capture and of the async save.
+  const tileFor=e=>e.target.closest?.('#grid > .tile, #contents > .tile');
+  const moved=e=>Math.hypot(e.clientX-press.x,e.clientY-press.y)>=threshold;
+  const matches=e=>press && e.pointerId===press.pointer;
+
   document.addEventListener('pointerdown',e=>{
-    if (drag?.saving) { if (e.target.closest('#editor')) suppressClick=false; return; }
-    if (drag || press) return;
-    suppressClick=false;
-    const node=e.target.closest('.tile[data-id]');
-    if (node && e.button===0 && e.isPrimary && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
-      const painted=new Map();
-      for (const animation of document.getAnimations()) {
-        const tile=animation.effect?.target;
-        if (tile?.matches('.tile') && animation.id==='settle') {
-          const box=tile.getBoundingClientRect();
-          painted.set(tile,{x:box.left+box.width/2,y:box.top+box.height*.38});
-        }
-      }
-      press={node,pointer:e.pointerId,x:e.clientX,y:e.clientY,painted,time:performance.now()};
+    if (!e.isPrimary) return;
+    activation=null;
+    if (press) finish();
+    const node=tileFor(e);
+    if (!node || (e.button!==0 && e.button!==1)) return;
+    const sortable=node.dataset.id && !e.ctrlKey && !e.metaKey && !e.shiftKey && e.button===0;
+    const painted=new Map();
+    for (const tile of [...grid.children,...inside.children]) {
+      if (!motion.has(tile)) continue;
+      const box=tile.getBoundingClientRect();
+      painted.set(tile,{x:box.left+box.width/2,y:box.top+box.height*.38});
     }
-  });
+    press={phase:'pressed',node,pointer:e.pointerId,button:e.button,
+      x:e.clientX,y:e.clientY,painted,sortable:sortable && !drag};
+  },true);
   document.addEventListener('pointermove',e=>{
-    if (!press || e.pointerId!==press.pointer) return;
-    if (!(e.buttons&1)) return finish();
-    if (!drag) {
-      if (Math.hypot(e.clientX-press.x,e.clientY-press.y)<6) return;
+    if (!matches(e)) return;
+    if (!(e.buttons & (press.button===1 ? 4 : 1))) return finish();
+    if (press.phase==='pressed') {
+      if (!moved(e) && !e.getCoalescedEvents?.().some(moved)) return;
+      press.phase='dragging';
+      if (!press.sortable) return release();
       if (!start(e)) return;
       frame=requestAnimationFrame(autoScroll);
     }
     drag.x=e.clientX; drag.y=e.clientY; update();
-  });
+  },true);
   document.addEventListener('pointerup',e=>{
-    if (!press || e.pointerId!==press.pointer) return;
-    if (drag && (e.clientX!==drag.x || e.clientY!==drag.y)) {
+    if (!matches(e)) return;
+    if (press.phase==='pressed') {
+      if (!moved(e) && tileFor(e)===press.node && e.button===press.button) {
+        activation={node:press.node,pointer:press.pointer,button:e.button};
+      }
+      return release();
+    }
+    if (e.clientX!==drag.x || e.clientY!==drag.y) {
       drag.x=e.clientX; drag.y=e.clientY; update();
     }
     finish(true);
-  });
-  document.addEventListener('click',e=>{
-    if ((suppressClick && e.detail) || (drag && !e.target.closest('#editor'))) { e.preventDefault(); e.stopImmediatePropagation(); suppressClick=false; }
   },true);
+  function checkActivation(e) {
+    if (e.button===2) return;
+    const node=tileFor(e);
+    if (!node) return;
+    // Keyboard and assistive activation have no physical pointer gesture.
+    if (!e.detail && !e.pointerType && !press && !drag) return;
+    const ticket=activation;
+    activation=null;
+    if (ticket && ticket.node===node && ticket.button===e.button &&
+        (e.pointerId==null || e.pointerId===ticket.pointer)) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+  }
+  document.addEventListener('click',checkActivation,true);
+  document.addEventListener('auxclick',checkActivation,true);
   document.addEventListener('keydown',e=>{
-    if (drag && !drag.saving && e.key==='Escape') {e.preventDefault();e.stopImmediatePropagation();finish();}
+    if (press && e.key==='Escape') {e.preventDefault();e.stopImmediatePropagation();finish();}
   },true);
   for (const event of ['pointercancel','lostpointercapture']) {
     document.addEventListener(event,e=>{
-      if (press?.pointer===e.pointerId && (event==='pointercancel' || e.target===document.documentElement)) finish();
-    });
+      if (matches(e) && (event==='pointercancel' || e.target===document.documentElement)) finish();
+    },true);
   }
   for (const view of [scroll,inside,window]) {
-    view.addEventListener('scroll',()=>{ if (drag && !drag.saving) update(); });
+    view.addEventListener('scroll',()=>{
+      press?.painted.clear();
+      if (drag && !drag.saving) {
+        if (view===window) drag.shelfBounds=scroll.getBoundingClientRect();
+        update();
+      }
+    });
   }
   document.addEventListener('shelfchange',e=>{
     // Keep the active snapshot stable. The locked write compares revisions
@@ -317,6 +366,7 @@
     if (drag) e.preventDefault();
     else if (press) release();
   });
+  document.addEventListener('livetabinactive',()=>finish());
   window.addEventListener('blur',()=>finish());
   window.addEventListener('resize',()=>finish());
   document.addEventListener('visibilitychange',()=>{if(document.hidden) finish();});

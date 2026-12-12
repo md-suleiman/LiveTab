@@ -5,9 +5,10 @@
 <main>
   <section>
     <h2>Wallpaper</h2>
-    <form id="wallpaper-form">
+    <form id="wallpaper-form" novalidate>
       <label for="video-url">Video URL</label>
-      <div class="input-row"><input id="video-url" type="url" placeholder="https://example.com/wallpaper.mp4" spellcheck="false" autocomplete="off" required><button type="submit" class="primary" id="apply">Apply</button></div>
+      <div class="input-row"><input id="video-url" aria-describedby="video-url-error" type="url" placeholder="https://example.com/wallpaper.mp4" spellcheck="false" autocomplete="off" required><button type="submit" class="primary" id="apply">Apply</button></div>
+      <div id="video-url-error" class="field-error" aria-live="polite" hidden></div>
     </form>
     <div class="row file-row"><button type="button" id="choose">Upload video</button><input type="file" id="file" accept="video/*,.mp4,.webm,.m4v,.mov" hidden><span id="source"></span></div>
     <button type="button" id="reset" class="text-button">Restore original wallpaper</button>

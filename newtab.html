@@ -28,9 +28,12 @@
 <div id="menu" class="glass" hidden><button id="modify" type="button">Edit</button><button id="remove" type="button">Remove</button></div>
 <div id="notice" class="glass" role="status" hidden></div>
 <dialog id="editor" aria-labelledby="name-label">
-  <form id="edit-form">
-    <label id="name-label" for="name">Name</label><input id="name" maxlength="80" required autocomplete="off">
-    <div id="url-field"><label for="url">URL</label><input id="url" maxlength="4096" required autocomplete="off" spellcheck="false" placeholder="https://example.com"></div>
+  <form id="edit-form" novalidate>
+    <label id="name-label" for="name">Name</label><input id="name" maxlength="80" required aria-describedby="name-error" autocomplete="off">
+    <div id="name-error" class="field-error" aria-live="polite" hidden></div>
+    <div id="url-field"><label for="url">URL</label><input id="url" maxlength="4096" required aria-describedby="url-error" autocomplete="off" spellcheck="false" placeholder="https://example.com">
+      <div id="url-error" class="field-error" aria-live="polite" hidden></div>
+    </div>
     <div id="error" role="alert" hidden></div>
     <div class="actions"><span></span><button type="button" id="cancel">Cancel</button><button type="submit" class="primary">Save</button></div>
   </form>

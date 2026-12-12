@@ -2,12 +2,17 @@
 
 ## Current release
 
+- Only a matching press and release can activate a shortcut with the mouse. Dragging back to the starting point, losing capture or switching tabs cancels navigation.
+- A line marks insertions and an arrow badge marks swaps. Passing over tiles leaves their positions unchanged. A swap moves only the selected pair.
+- Bookmark, group and wallpaper forms show field-specific errors and focus the first invalid entry. Editing a clock preference in another tab preserves an unfinished video URL.
+- Added Chromium regression tests that track navigation, sample tile coordinates during pointer gestures and check storage conflicts, validation and settings.
+
+## Earlier shelf updates
+
 - Drag to an edge to insert, release on the center to swap two tiles, or hold for about a second to group shortcuts. Distinct previews show the pending action.
 - The shelf keeps the drag preview through a save. Changes from another tab are reconciled at drop or cancellation, with a warning if the saved order changed.
 - Reuse loaded group thumbnails, ease wheel scrolling and tile movement, and respect reduced motion in menus, dialogs and groups.
 - Refresh service artwork, including circular ChatGPT and unpadded Tinkercad icons. Adjust for visible image area and add a light edge to dark marks where needed.
-
-## Previous release
 
 - The shelf fills top to bottom in each column, starting below **+**. Resizing keeps the saved order.
 - Dragging keeps the preview visible through the save and reuses loaded tiles and icons. Cancelling or encountering a conflicting change restores the saved layout.

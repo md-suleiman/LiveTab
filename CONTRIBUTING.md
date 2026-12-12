@@ -10,3 +10,17 @@ For code changes, load the repository as an unpacked extension in a separate Chr
 - For wallpaper changes, check a local upload, a direct URL, tab switching and restoring the original wallpaper.
 
 Only submit assets you have permission to distribute. Include the source, author, applicable terms and required attribution for any third-party material.
+
+## Browser tests
+
+The runtime has no dependencies. To run the regression suite, use Python 3.10 or newer in a virtual environment from the repository root.
+
+```sh
+python -m pip install playwright
+python -m playwright install chromium
+python -B tests/test_stability.py -v
+```
+
+The suite loads LiveTab into a fresh temporary Chromium profile. It creates 48 synthetic shortcuts and serves click destinations on a temporary loopback port. It never opens your normal Chrome profile. Set the environment variable `LIVETAB_EXTENSION` to an extracted release directory to check the packaged build instead.
+
+The tests sample tile rectangles on animation frames, check actual navigation requests and use browser mouse input to swap, insert, group and cancel. They also simulate missing events, capture failure and unavailable storage. The tests and Playwright stay out of the release ZIP.

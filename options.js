@@ -2,11 +2,16 @@
 (() => {
   const $=id=>document.getElementById(id);
   const controls=['apply','choose','reset','video-url'];
+  const videoField=LT.field('video-url',LT.videoURL,'Enter a direct HTTP or HTTPS video URL.');
   let busy=false;
   function status(message,error=false){$('status').textContent=message;$('status').classList.toggle('error',error);}
   function setBusy(b){busy=b;for(const id of controls)$(id).disabled=b;}
-  function refresh(){
-    const w=LT.wallpaper(), c=LT.clock();$('video-url').value=w.url||'';
+  function refresh(wallpaperChanged=true){
+    const w=LT.wallpaper(), c=LT.clock();
+    if (wallpaperChanged) {
+      videoField.clear();
+      $('video-url').value=w.url||'';
+    }
     $('source').textContent=w.kind==='builtin'?'Default wallpaper':w.kind==='blob'?(w.name||'Saved video'):'Video URL';
     $('source').title=$('source').textContent;$('format').value=c.format;$('seconds').checked=!!c.seconds;$('open-new').checked=LT.openNew();
   }
@@ -39,9 +44,14 @@
     try{await commit({kind:'blob',id,poster,...details});}catch(e){await LT.deleteBlob(id).catch(()=>{});throw e;}
   }
   $('wallpaper-form').addEventListener('submit',async e=>{
-    e.preventDefault();if(busy)return;setBusy(true);status('Loading videoâ€¦');
+    e.preventDefault();
+    if(busy)return;
+    status('');
+    const url=videoField.check();
+    if (!url) { videoField.input.focus(); return; }
+    setBusy(true);
+    status('Loading video…');
     try{
-      const url=LT.videoURL($('video-url').value);
       // Cache locally when the video server allows a normal cross-origin fetch.
       let blob=null;const ac=new AbortController(), timer=setTimeout(()=>ac.abort(),15000);
       try{const response=await fetch(url,{signal:ac.signal,credentials:'omit',referrerPolicy:'no-referrer'});if(response.ok){const type=response.headers.get('content-type')||'';if(!/text\/html|application\/json/i.test(type))blob=await response.blob();}}catch{}finally{clearTimeout(timer);}
@@ -54,11 +64,11 @@
     const file=$('file').files?.[0];if(!file||busy)return;setBusy(true);status('Saving videoâ€¦');
     try{await saveBlob(file,{name:file.name});status('Wallpaper saved.');}catch(err){status(err.message||'Unable to save video.',true);}finally{setBusy(false);$('file').value='';}
   });
-  function saveClock(){try{LT.write(LT.keys.clock,{format:$('format').value,seconds:$('seconds').checked});status('');}catch(e){refresh();status('Could not save settings.',true);}}
+  function saveClock(){try{LT.write(LT.keys.clock,{format:$('format').value,seconds:$('seconds').checked});status('');}catch(e){refresh(false);status('Could not save settings.',true);}}
   $('format').addEventListener('change',saveClock);$('seconds').addEventListener('change',saveClock);
-  $('open-new').addEventListener('change',()=>{try { LT.write(LT.keys.openNew,$('open-new').checked); } catch { refresh(); status('Could not save settings.',true); }});
+  $('open-new').addEventListener('change',()=>{try { LT.write(LT.keys.openNew,$('open-new').checked); } catch { refresh(false); status('Could not save settings.',true); }});
   $('reset').addEventListener('click',async()=>{
-    if(busy)return;try{await commit(LT.builtIn);refresh();status('Original wallpaper restored.');}catch(e){status(e.message,true);}
+    if(busy)return;try{await commit(LT.builtIn);status('Original wallpaper restored.');}catch(e){status(e.message,true);}
   });
-  window.addEventListener('storage',e=>{if(e.key===LT.keys.clock||e.key===LT.keys.openNew||e.key===LT.keys.wallpaper||e.key===null)refresh();});refresh();
+  window.addEventListener('storage',e=>{if(e.key===LT.keys.clock||e.key===LT.keys.openNew)refresh(false);else if(e.key===LT.keys.wallpaper||e.key===null)refresh();});refresh();
 })();

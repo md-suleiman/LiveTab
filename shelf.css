@@ -17,21 +17,30 @@
 .logo img.dense { max-width:91%; max-height:91%; }
 .logo img.round { border-radius:50%; }
 .logo img.ink { filter:drop-shadow(0 0 1.5px #fff9); }
-.is-sorting .tile { transition:translate 265ms var(--ease); }
-.is-sorting .tile.swapping { transition-duration:290ms; }
-.is-sorting .tile.merge-ready, .settling .tile { transition:none; }
 .tile.ghost {
   position:fixed; z-index:12; pointer-events:none; margin:0;
   transform:translate(-50%,-38%); opacity:.86; will-change:transform; left:0; top:0;
 }
 .tile.ghost.merging { opacity:0; }
+.tile.ghost.exchanging { opacity:1; }
+.slot-marker.insertion { z-index:11; }
+.slot-marker.insertion::before {
+  width:3px; height:55%; align-self:center;
+  border-radius:3px; outline:0; background:#c7ddff;
+  box-shadow:0 1px 4px #081b3580;
+}
+.slot-marker.left::before { justify-self:start; }
+.slot-marker.right::before { justify-self:end; }
+.slot-marker.top::before, .slot-marker.bottom::before { width:55%; height:3px; }
+.slot-marker.top::before { align-self:start; }
+.slot-marker.bottom::before { align-self:end; }
 .slot-marker {
   position:fixed; z-index:8; pointer-events:none;
   display:grid; justify-items:center;
 }
 .slot-marker::before {
   content:''; width:var(--hover); height:var(--hover);
-  border-radius:50%; background:#bed8ff19; outline:1px dashed #d9e9ff78;
+  border-radius:50%;
 }
 .tile .cluster {
   background:rgba(32,41,56,.63); border-radius:28%;
@@ -45,7 +54,7 @@
 }
 @keyframes assemble { from { opacity:.4; transform:scale(.84); } }
 .merge-ready > .logo { visibility:hidden; }
-.slot-marker.exchange::before { background:#bed8ff26; outline:none; }
+.slot-marker.exchange::before { background:#263245; outline:none; }
 .slot-marker.exchange::after, .folder .merge-preview::after {
   position:absolute; border-radius:50%; background:#c7ddff; color:#14243a;
   width:21px; height:21px; text-align:center; font:600 16px/21px system-ui;
@@ -100,3 +109,5 @@
   .merge-preview { animation:none; }
   .tile::before { transition:none; }
 }
+#editor input[aria-invalid="true"] { border-color:#ef8388; }
+.field-error { margin:6px 0 0; font-size:12px; line-height:1.4; color:var(--error,#ffaaaa); }

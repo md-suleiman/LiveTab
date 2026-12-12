@@ -69,7 +69,12 @@ const Shelf = (() => {
   // A reorder changes positions, never image URLs. Keep the original loaded
   // elements in both collections and update only fields that actually changed.
   const artwork = new WeakMap();
+  function moveNode(container,node,next) {
+    if (node.isConnected && container.moveBefore) container.moveBefore(node,next);
+    else container.insertBefore(node,next);
+  }
   function reconcile(container, items, pool) {
+    const target=LT.openNew() ? '_blank' : '_self';
     const nodes = items.map(item => {
       if (!item) return container.querySelector('.add') || tile(null);
       let node = pool.get(item.id);
@@ -83,8 +88,8 @@ const Shelf = (() => {
       if (folder) node.setAttribute('aria-expanded', String(folderId === item.id));
       else {
         if (node.href !== item.url) node.href = item.url;
-        node.target = LT.openNew() ? '_blank' : '_self';
-        node.rel = 'noopener noreferrer';
+        if (node.target!==target) node.target=target;
+        if (!node.rel) node.rel='noopener noreferrer';
       }
       const key = folder ? JSON.stringify(item.children.slice(0,4).map(child => [child.id,child.url])) : item.url;
       if (artwork.get(node) !== key) {
@@ -98,11 +103,22 @@ const Shelf = (() => {
       }
       return node;
     });
+    // A distant exchange needs just two moves. Walking a mismatched list
+    // left to right would detach every intervening tile on older Chrome.
+    if (container.children.length===nodes.length) {
+      const different=nodes.filter((node,i)=>container.children[i]!==node);
+      if (different.length===2 && different.every(node=>node.parentNode===container)) {
+        const [later,earlier]=different;
+        const next=later.nextSibling;
+        moveNode(container,later,earlier);
+        if (earlier.nextSibling!==next) moveNode(container,earlier,next);
+        return;
+      }
+    }
     nodes.forEach((node,index) => {
       const next = container.children[index] || null;
       if (next === node) return;
-      if (node.isConnected && container.moveBefore) container.moveBefore(node,next);
-      else container.insertBefore(node,next);
+      moveNode(container,node,next);
     });
     while (container.children.length > nodes.length) container.lastElementChild.remove();
   }
@@ -165,7 +181,11 @@ const Shelf = (() => {
     await Bookmarks.change(operation, expected);
     refresh();
   }
+  const nameField=LT.field('name',text=>text,'Please enter a name.');
+  const urlField=LT.field('url',LT.webURL,'Please enter a valid website URL.');
   function edit(next) {
+    nameField.clear();
+    urlField.clear();
     menu.hidden = true;
     action = next.id ? {...next,expected:JSON.stringify(entries)} : next;
     const item = next.id && Bookmarks.locate(entries,next.id).item;
@@ -196,11 +216,15 @@ const Shelf = (() => {
     e.preventDefault();
     const submit = editor.querySelector('[type=submit]');
     if (submit.disabled) return;
+    byId('error').hidden=true;
+    const task=action, name=nameField.check();
+    const url=task.kind==='link' ? urlField.check() : null;
+    if (!name || (task.kind==='link' && !url)) {
+      (name?urlField:nameField).input.focus();
+      return;
+    }
     submit.disabled = cancel.disabled = true;
     try {
-      const name = byId('name').value.trim(), task = action;
-      if (!name) throw Error('Enter a name.');
-      const url = task.kind === 'link' ? LT.webURL(byId('url').value) : null;
       // A pending pair is still projected behind the dialog. Its close handler
       // performs the single animated reconciliation after the write succeeds.
       const commit = task.kind === 'group' ? Bookmarks.change : save;
@@ -243,7 +267,7 @@ const Shelf = (() => {
     save(list => {
       const {list:parent,index,item} = Bookmarks.locate(list,id);
       parent.splice(index,1,...(item.children||[]));
-    }).catch(err => notice(err.message));
+    },JSON.stringify(entries)).catch(err => notice(err.message));
   };
   document.addEventListener('pointerdown',e => {
     if (document.documentElement.classList.contains('is-sorting')) return;
@@ -252,7 +276,7 @@ const Shelf = (() => {
   });
   document.addEventListener('click',e => {
     const node = e.target.closest('.tile');
-    if (!node) return;
+    if (!node || e.defaultPrevented) return;
     if (node.classList.contains('add')) { closeFolder(); edit({kind:'link'}); }
     else if (node.classList.contains('folder')) {
       if (folderId === node.dataset.id) closeFolder();
@@ -286,7 +310,7 @@ const Shelf = (() => {
     cancelAnimationFrame(wheelFrame);
     wheelFrame=0;
   }
-  scroll.addEventListener('pointerdown',stopWheel);
+  document.addEventListener('pointerdown',stopWheel,true);
   scroll.addEventListener('wheel',e => {
     if (e.ctrlKey || scroll.scrollWidth <= scroll.clientWidth+1) return;
     e.preventDefault();
