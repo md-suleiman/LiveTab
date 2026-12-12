@@ -54,7 +54,7 @@
     const file=$('file').files?.[0];if(!file||busy)return;setBusy(true);status('Saving videoâ€¦');
     try{await saveBlob(file,{name:file.name});status('Wallpaper saved.');}catch(err){status(err.message||'Unable to save video.',true);}finally{setBusy(false);$('file').value='';}
   });
-  function saveClock(){try{LT.write(LT.keys.clock,{format:$('format').value,seconds:$('seconds').checked});status('');}catch(e){status('Could not save settings.',true);}}
+  function saveClock(){try{LT.write(LT.keys.clock,{format:$('format').value,seconds:$('seconds').checked});status('');}catch(e){refresh();status('Could not save settings.',true);}}
   $('format').addEventListener('change',saveClock);$('seconds').addEventListener('change',saveClock);
   $('open-new').addEventListener('change',()=>{try { LT.write(LT.keys.openNew,$('open-new').checked); } catch { refresh(); status('Could not save settings.',true); }});
   $('reset').addEventListener('click',async()=>{

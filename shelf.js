@@ -15,17 +15,30 @@ const Shelf = (() => {
     status.hidden = false;
     noticeTimer = setTimeout(() => status.hidden = true, 6000);
   }
-  function logo(item) {
+  const memberArt=new WeakMap();
+  // When a group preview changes, reuse matching loaded images immediately,
+  // even when their full-size tiles just moved into a closed group.
+  function logo(item, pool, previous) {
+    const existing=previous?.get(item.id);
+    if (existing && memberArt.get(existing)?.url===item.url) return existing;
     const node = document.createElement('span');
     node.className = 'logo';
     if (Bookmarks.isFolder(item)) {
       node.classList.add('cluster');
-      node.append(...item.children.slice(0,4).map(logo));
+      node.append(...item.children.slice(0,4).map(child => logo(child, pool, previous)));
     } else {
-      node.innerHTML = globe;
+      memberArt.set(node,item);
+      const donor=pool.get(item.id);
+      const img=donor && artwork.get(donor)===item.url && donor.querySelector('img');
+      if (img) node.append(img.cloneNode());
+      else node.innerHTML = globe;
       LTIcons.resolve(item.url).then(icon => {
-        if (!icon || !node.isConnected) return;
+        if (!icon || !node.isConnected || node.querySelector('img')?.src===icon.img.src) return;
         const img = icon.img.cloneNode();
+        if (icon.dark) img.classList.add('ink');
+        if (icon.round) img.classList.add('round');
+        if (icon.dense) img.classList.add('dense');
+        if (icon.limit) img.style.setProperty('--limit',icon.limit+'px');
         img.alt = ''; img.draggable = false;
         node.replaceChildren(img);
       }).catch(() => {});
@@ -73,11 +86,14 @@ const Shelf = (() => {
         node.target = LT.openNew() ? '_blank' : '_self';
         node.rel = 'noopener noreferrer';
       }
-      const key = folder ? JSON.stringify(item.children.slice(0,4).map(child => child.url)) : item.url;
+      const key = folder ? JSON.stringify(item.children.slice(0,4).map(child => [child.id,child.url])) : item.url;
       if (artwork.get(node) !== key) {
         const old = node.querySelector(':scope > .logo');
-        if (old) old.replaceWith(logo(item));
-        else node.prepend(logo(item));
+        if (old) {
+          const previous = new Map([...old.children].map(child => [memberArt.get(child)?.id,child]));
+          old.replaceWith(logo(item, pool, previous));
+        }
+        else node.prepend(logo(item, pool));
         artwork.set(node, key);
       }
       return node;
@@ -95,7 +111,19 @@ const Shelf = (() => {
   const folderTile = () => [...grid.children].find(el => el.dataset.id === folderId);
   function closeFolder() {
     folderTile()?.setAttribute('aria-expanded','false');
-    folderId = null; popup.hidden = true; inside.replaceChildren();
+    folderId = null;
+    if (!popup.hidden && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      const exit = popup.cloneNode(true);
+      for (const el of [exit,...exit.querySelectorAll('[id]')]) el.removeAttribute('id');
+      exit.inert = true;
+      exit.classList.add('closing');
+      document.body.append(exit);
+      exit.lastElementChild.scrollTop=inside.scrollTop;
+      exit.animate([{opacity:1},{opacity:0,translate:'0 4px'}],
+        {duration:175,easing:'ease-out'}).finished.finally(()=>exit.remove());
+    }
+    popup.hidden = true;
+    inside.replaceChildren();
   }
   function positionPopup() {
     if (popup.hidden) return;
@@ -152,8 +180,18 @@ const Shelf = (() => {
     byId('name').focus(); byId('name').select();
   }
   const cancel = byId('cancel');
-  cancel.onclick = () => editor.close();
-  editor.addEventListener('cancel',event=>{ if (cancel.disabled) event.preventDefault(); });
+  function closeEditor() {
+    const task=action;
+    action=null;
+    editor.close();
+    // Don't wait for a throttled dialog close event to clear a pending pair.
+    task?.onClose?.();
+  }
+  cancel.onclick = closeEditor;
+  editor.addEventListener('cancel',event=>{
+    event.preventDefault();
+    if (!cancel.disabled) closeEditor();
+  });
   byId('edit-form').onsubmit = async e => {
     e.preventDefault();
     const submit = editor.querySelector('[type=submit]');
@@ -173,7 +211,7 @@ const Shelf = (() => {
         item.name = name;
         if (url) item.url = url;
       }, task.expected);
-      editor.close();
+      closeEditor();
     } catch (err) { byId('error').textContent = err.message; byId('error').hidden = false; }
     finally { submit.disabled = cancel.disabled = false; }
   };
@@ -208,6 +246,7 @@ const Shelf = (() => {
     }).catch(err => notice(err.message));
   };
   document.addEventListener('pointerdown',e => {
+    if (document.documentElement.classList.contains('is-sorting')) return;
     if (!menu.contains(e.target)) menu.hidden = true;
     if (!popup.hidden && !e.target.closest('#folder,#menu,#editor,.tile')) closeFolder();
   });
@@ -227,6 +266,7 @@ const Shelf = (() => {
     } else if (!inside.contains(node)) closeFolder();
   });
   document.addEventListener('keydown',e => {
+    if (document.documentElement.classList.contains('is-sorting')) return;
     if (e.key === 'Escape' && !editor.open) {
       if (!menu.hidden) {
         menu.hidden=true;
@@ -234,7 +274,6 @@ const Shelf = (() => {
       }
       else { folderTile()?.focus(); closeFolder(); }
     }
-    if (document.documentElement.classList.contains('is-sorting')) return;
     const node = e.target.closest('.tile[data-id]');
     if (node && (e.key==='F2' || e.key==='ContextMenu' || (e.shiftKey && e.key==='F10'))) {
       e.preventDefault();
@@ -242,11 +281,32 @@ const Shelf = (() => {
       if (e.key==='F2') byId('modify').click();
     }
   });
+  let wheelFrame=0, wheelTarget=0;
+  function stopWheel() {
+    cancelAnimationFrame(wheelFrame);
+    wheelFrame=0;
+  }
+  scroll.addEventListener('pointerdown',stopWheel);
   scroll.addEventListener('wheel',e => {
     if (e.ctrlKey || scroll.scrollWidth <= scroll.clientWidth+1) return;
     e.preventDefault();
     const unit = e.deltaMode===1 ? 18 : e.deltaMode===2 ? scroll.clientWidth : 1;
-    scroll.scrollLeft += unit*(Math.abs(e.deltaX)>Math.abs(e.deltaY)?e.deltaX:e.deltaY);
+    const delta=unit*(Math.abs(e.deltaX)>Math.abs(e.deltaY)?e.deltaX:e.deltaY);
+    if (Math.abs(delta)<40 || matchMedia('(prefers-reduced-motion: reduce)').matches ||
+        document.documentElement.classList.contains('is-sorting')) {
+      stopWheel();
+      scroll.scrollLeft+=delta;
+      return;
+    }
+    const from=scroll.scrollLeft, start=performance.now();
+    wheelTarget=Math.max(0,Math.min(scroll.scrollWidth-scroll.clientWidth,(wheelFrame?wheelTarget:from)+delta));
+    stopWheel();
+    function step(now) {
+      const t=Math.min(1,Math.max(0,(now-start)/145));
+      scroll.scrollLeft=from+(wheelTarget-from)*(1-(1-t)**3);
+      wheelFrame=t<1?requestAnimationFrame(step):0;
+    }
+    wheelFrame=requestAnimationFrame(step);
   },{passive:false});
   scroll.addEventListener('scroll',positionPopup);
   window.addEventListener('scroll',positionPopup,{passive:true});
@@ -254,7 +314,7 @@ const Shelf = (() => {
   window.addEventListener('resize',positionPopup);
   window.addEventListener('storage',e => {
     if ([LT.keys.links,LT.keys.openNew,null].includes(e.key)) {
-      document.dispatchEvent(new Event('shelfchange'));
+      if (!document.dispatchEvent(new Event('shelfchange',{cancelable:true}))) return;
       menu.hidden=true; refresh();
     }
   });

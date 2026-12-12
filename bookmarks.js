@@ -34,9 +34,15 @@ const Bookmarks = (() => {
     const index = intent.target ? destination.findIndex(item => item.id === intent.target) + Number(intent.after) : destination.length;
     destination.splice(index, 0, source.item);
   }
+  function swap(entries, id, targetId) {
+    const a = locate(entries, id), b = locate(entries, targetId);
+    if (a.list !== b.list) throw Error('The destination changed.');
+    a.list[a.index] = b.item;
+    b.list[b.index] = a.item;
+  }
   function group(entries, sourceId, targetId, name) {
     const source = locate(entries, sourceId), target = locate(entries, targetId);
-    if (sourceId === targetId || target.list !== entries || isFolder(source.item) || isFolder(target.item)) throw Error('The destination changed.');
+    if (sourceId === targetId || source.list !== entries || target.list !== entries || isFolder(source.item) || isFolder(target.item)) throw Error('The destination changed.');
     source.list.splice(source.index, 1);
     entries.splice(entries.indexOf(target.item), 1, {id:LT.id(), name, children:[target.item, source.item]});
   }
@@ -52,5 +58,5 @@ const Bookmarks = (() => {
       return next;
     });
   }
-  return {read, change, move, group, isFolder, locate};
+  return {read, change, move, swap, group, isFolder, locate};
 })();

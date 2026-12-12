@@ -10,7 +10,7 @@ Deleting a shortcut removes its shelf entry. A cached icon may remain after dele
 
 ### Icon cache
 
-LiveTab keeps up to 256 icon entries in Cache Storage, keyed by site origin and recognized service. Where Chrome allows it, the cache holds a small PNG. Otherwise it can hold the image URL, and Chrome’s HTTP cache determines when another request is needed. LiveTab normally checks for a newer icon on the next lookup after seven days. It retries some low-resolution or failed refreshes sooner and keeps a usable cached image during refresh.
+LiveTab keeps up to 256 icon entries in Cache Storage, keyed by site origin and recognized service. Where Chrome allows it, the cache holds a small PNG and display hints based on the icon’s dimensions, transparency and brightness. If the site restricts access to pixels, LiveTab keeps the image URL and Chrome’s HTTP cache determines when another request is needed. Display checks run locally on the icon and do not sample the wallpaper. LiveTab normally checks for a newer icon on the next lookup after seven days. It retries some low-resolution or failed refreshes sooner and keeps a usable cached image during refresh.
 
 ## When LiveTab contacts another service
 

@@ -9,7 +9,9 @@ const LTIcons = (() => {
   const google = 'https://www.gstatic.com/';
   const product = google + 'images/branding/product/2x/';
   const artwork = new Map(Object.entries({
-    'chatgpt.com': ['https://cdn.oaistatic.com/assets/apple-touch-icon-mz9nytnj.webp', 'https://openai.com/apple-icon.png'],
+    'chatgpt.com': [
+      'https://chatgpt.com/cdn/assets/startup-v2/optimized/assets/favicon-180x180.9e0103ce69.png',
+      'https://cdn.oaistatic.com/assets/apple-touch-icon-mz9nytnj.webp', 'https://openai.com/apple-icon.png'],
     'flow.google.com': [512,192].map(size => google+'aitestkitchen/website/flow/favicon/flow_icon_'+size+'.png'),
     'gemini.google.com': [google+'lamda/images/gemini_sparkle_4g_512_lt_f94943af3be039176192d.png'],
     'mail.google.com': [product+'gmail_2020q4_96dp.png'],
@@ -22,6 +24,7 @@ const LTIcons = (() => {
     'whatsapp.com': ['https://static.whatsapp.net/rsrc.php/y1/r/FJbTMJqMap7.svg','https://web.whatsapp.com/apple-touch-icon.png'],
     'discord.com': ['https://cdn.prod.website-files.com/6257adef93867e50d84d30e2/6266bc493fb42d4e27bb8393_847541504914fd33810e70a0ea73177e.ico'],
     'github.com': ['https://github.githubassets.com/favicons/favicon-dark.svg'],
+    'codechef.com': ['https://cdn.codechef.com/images/cc-logo-mobile-1.svg'],
     'leetcode.com': ['https://assets.leetcode.com/static_assets/public/icons/favicon-192x192.png'],
     'instagram.com': ['https://static.cdninstagram.com/rsrc.php/yw/r/icwX0xAk0pz.webp'],
     'netflix.com': ['https://assets.nflxext.com/us/ffe/siteui/common/icons/nficon2016.png'],
@@ -29,26 +32,26 @@ const LTIcons = (() => {
     'spotify.com': ['https://open.spotifycdn.com/cdn/images/icons/Spotify_MWP_512.50dd387d.png'],
     'reddit.com': ['https://www.redditstatic.com/shreddit/assets/favicon/64x64.png'],
     'claude.ai': ['https://claude.ai/images/claude_app_icon.png'],
-    'udemy.com': ['https://www.udemy.com/staticx/udemy/images/v7/android-chrome-192x192.png'],
-    'tinkercad.com': ['https://www.tinkercad.com/img/app_icon_512.png'],
+    'udemy.com': ['https://www.udemy.com/staticx/udemy/images/v7/android-chrome-512x512.png','https://www.udemy.com/staticx/udemy/images/v7/android-chrome-192x192.png'],
+    'tinkercad.com': ['https://www.tinkercad.com/favicon.ico', 'https://www.tinkercad.com/img/tinkercad-logo.png'],
     'openrouter.ai': ['https://openrouter.ai/favicon/glyph.png'],
     'grok.com': ['https://grok.com/images/favicon.svg'],
     'ollama.com': ['https://ollama.com/public/android-chrome-icon-512x512.png'],
-    'netlify.com': ['https://www.netlify.com/v3/static/favicon/apple-touch-icon.png'],
+    'netlify.com': ['https://www.netlify.com/favicon/v2/icon.svg','https://www.netlify.com/favicon/v2/apple-touch-icon.png'],
     'hackerrank.com': ['https://www.hackerrank.com/_sherpa/assets/static/apple-touch-icon.png'],
     'geeksforgeeks.org': ['https://media.geeksforgeeks.org/gfg-gg-logo.svg','https://media.geeksforgeeks.org/wp-content/cdn-uploads/gfg_favicon.png'],
     'gamma.app': ['https://static.gamma.app/favicons/favicon_dark.svg'],
     'render.com': ['https://dashboard.render.com/favicon-dark.png','https://render.com/icon.svg'],
-    'poki.com': ['https://a.poki-cdn.com/icons/favicon-194x194.png'],
+    'poki.com': ['https://a.poki-cdn.com/icons/android-chrome-512x512.png','https://a.poki-cdn.com/icons/favicon-194x194.png'],
     'monkeytype.com': ['https://monkeytype.com/images/favicon/apple-touch-icon.png'],
     'ilovepdf.com': ['https://www.ilovepdf.com/img/app-icon.png'],
-    'kimi.ai': ['https://www.kimi.ai/pwa-192.png'],
-    'vercel.com': ['https://assets.vercel.com/image/upload/q_auto/front/favicon/vercel/favicon.ico']
+    'kimi.com': ['https://www.kimi.com/pwa-512.png','https://www.kimi.com/pwa-192.png'],
+    'vercel.com': ['https://vercel.com/geist/brands/assets/vercel-symbol-white.svg','https://assets.vercel.com/image/upload/q_auto/front/favicon/vercel/favicon.ico']
   }));
   const aliases = new Map(Object.entries({
     'chat.openai.com':'chatgpt.com', 'gmail.com':'mail.google.com', 'youtu.be':'youtube.com',
     'wa.me':'whatsapp.com', 'discord.gg':'discord.com', 'discordapp.com':'discord.com',
-    'notebook.google.com':'notebooklm.google.com'
+    'notebook.google.com':'notebooklm.google.com', 'kimi.ai':'kimi.com'
   }));
   function service(u) {
     const host = u.hostname.replace(/^www\./,'');
@@ -63,6 +66,7 @@ const LTIcons = (() => {
   function fetchImage(src,ms=3500,cors=false) {
     return new Promise((resolve,reject)=>{
       const img=new Image();
+      img.style.colorScheme='dark';
       if (cors) img.crossOrigin='anonymous';
       img.referrerPolicy='no-referrer';
       img.decoding='async';
@@ -134,9 +138,12 @@ const LTIcons = (() => {
         if (u.protocol==='https:' && !u.username && !u.password && publicHost(u.hostname) && u.origin===origin) return u.href;
       } catch { /* Ignore malformed declarations. */ }
     }
-    function add(src,sizes,base) {
+    function add(src,sizes,base,type) {
       const url=address(src,base);
-      if (url) items.push({url,score:/\.svg(?:[?#]|$)/i.test(url)?1024:Math.min(512,parseInt(sizes)||32)});
+      if (!url) return;
+      const vector=type==='image/svg+xml' || /\.svg(?:[?#]|$)/i.test(url);
+      const dimensions=String(sizes).split(/\s+/).map(size=>parseInt(size)||0);
+      items.push({url,score:vector?1024:Math.min(512,Math.max(32,...dimensions))});
     }
     try {
       const head=await metadata(origin+'/');
@@ -146,12 +153,12 @@ const LTIcons = (() => {
       for (const link of template.content.querySelectorAll('link[rel][href]')) {
         const src=link.getAttribute('href');
         if (link.relList.contains('manifest')) manifest=address(src,origin);
-        if (/(^|\s)(?:apple-touch-)?icon(?:-precomposed)?(\s|$)/i.test(link.rel)) add(src,link.sizes.value,origin);
+        if (/(^|\s)(?:apple-touch-)?icon(?:-precomposed)?(\s|$)/i.test(link.rel)) add(src,link.sizes.value,origin,link.type);
       }
       if (manifest) {
         const data=JSON.parse(await metadata(manifest));
         for (const icon of (data.icons||[]).slice(0,24)) {
-          if (icon.src && (!icon.purpose || icon.purpose.split(' ').includes('any'))) add(icon.src,icon.sizes,manifest);
+          if (icon.src && (!icon.purpose || icon.purpose.split(' ').includes('any'))) add(icon.src,icon.sizes,manifest,icon.type);
         }
       }
     } catch { /* Many sites disallow cross-origin discovery. */ }
@@ -164,32 +171,35 @@ const LTIcons = (() => {
   }
   async function discover(u,brand) {
     if (!publicHost(u.hostname)) return nativeIcon(u.href);
+    const candidates=[];
     for (const src of artwork.get(brand)||[]) {
       const icon=await remote(src,'official');
-      if (icon) return icon;
+      if (!icon) continue;
+      if (quality(icon)>=64) return icon;
+      candidates.push(icon);
     }
     // Never resurrect the retired green mark or a generic Labs icon.
-    if (brand==='chatgpt.com' || brand==='flow.google.com') return null;
+    if (brand==='chatgpt.com' || brand==='flow.google.com') return candidates[0]||null;
+    for (const candidate of candidates) if (quality(candidate)>=48) return candidate;
     const origin='https://'+u.host;
     const declared=await declaredIcons(origin);
-    const candidates=[];
     for (const src of new Set([...declared,origin+'/favicon.svg',origin+'/apple-touch-icon.png',origin+'/favicon.png',origin+'/favicon.ico'])) {
       const icon=await remote(src,'site');
       if (quality(icon)>=96) return icon;
       if (icon) candidates.push(icon);
     }
+    const best=candidates.sort((a,b)=>quality(b)-quality(a))[0];
+    if (quality(best)>=48) return best;
     const local=await nativeIcon(u.href);
     if (local) candidates.push(local);
-    if (!candidates.some(i=>i.kind==='site' && quality(i)>=64)) {
-      const fallback=await remote('https://www.google.com/s2/favicons?domain='+encodeURIComponent(u.hostname)+'&sz=128','provider');
-      if (quality(fallback)>16) candidates.push(fallback);
-    }
+    const fallback=await remote('https://www.google.com/s2/favicons?domain='+encodeURIComponent(u.hostname)+'&sz=128','provider');
+    if (quality(fallback)>16) candidates.push(fallback);
     // Chrome can supply a padded bitmap at the requested size even when its
     // source was only 16px. Favor a real site bitmap over that padded result.
     const rank=i=>i.kind==='native' ? Math.min(40,quality(i)) : quality(i);
     return candidates.sort((a,b)=>rank(b)-rank(a))[0]||null;
   }
-  function thumbnail(icon) {
+  function thumbnail(icon,display) {
     const img=icon.img, canvas=document.createElement('canvas');
     const ratio=192/Math.max(img.naturalWidth,img.naturalHeight);
     const scale=/\.svg(?:[?#]|$)/i.test(icon.src) ? ratio : Math.min(1,ratio);
@@ -198,10 +208,13 @@ const LTIcons = (() => {
     const ctx=canvas.getContext('2d',{willReadFrequently:true});
     ctx.drawImage(img,0,0,width,height);
     const pixels=ctx.getImageData(0,0,width,height);
-    let left=width, top=height, right=-1, bottom=-1;
+    let left=width, top=height, right=-1, bottom=-1, mass=0, dark=0;
     for (let y=0;y<height;y++) {
       for (let x=0;x<width;x++) {
-        if (!pixels.data[4*(y*width+x)+3]) continue;
+        const i=4*(y*width+x), alpha=pixels.data[i+3]/255;
+        if (!alpha) continue;
+        mass+=alpha;
+        if (Math.max(pixels.data[i],pixels.data[i+1],pixels.data[i+2])<95) dark+=alpha;
         left=Math.min(left,x); right=Math.max(right,x);
         top=Math.min(top,y); bottom=Math.max(bottom,y);
       }
@@ -211,14 +224,20 @@ const LTIcons = (() => {
       canvas.width=right-left+1; canvas.height=bottom-top+1;
       ctx.putImageData(pixels,-left,-top);
     }
+    // Use actual coverage after transparent padding is trimmed. No artwork
+    // is recolored. An edge shadow helps dark marks on shaded wallpapers.
+    const side=Math.max(canvas.width,canvas.height);
+    display.dense=mass/(side*side)>.87;
+    display.dark=dark/mass>.42;
+    display.limit=side<42?side:null;
     return canvas.toDataURL('image/png');
   }
 
   // Increment this namespace when changing artwork rules. Old images can never
   // win a race against replacements, even if an older tab remains open.
-  const namespace='livetab-icons-service-3';
+  const namespace='livetab-icons-service-5';
   const disk=caches.open(namespace).catch(()=>null);
-  for (const old of ['livetab-icons','livetab-icons-service-2']) caches.delete(old).catch(()=>{});
+  for (const old of ['livetab-icons','livetab-icons-service-2','livetab-icons-service-3','livetab-icons-service-4']) caches.delete(old).catch(()=>{});
   const queue=[];
   let active=0;
   function schedule(action) {
@@ -257,24 +276,34 @@ const LTIcons = (() => {
   async function refresh(store,key,u,brand,prior,oldImage) {
     // A second tab may have fetched this logo while we waited for the lock.
     const saved=await metadataFor(store,key);
-    if (saved?.until>Date.now() && saved.until!==prior?.until) return cachedImage(saved);
+    if (saved?.until>Date.now() && saved.until!==prior?.until) {
+      if (saved.miss) return oldImage;
+      const shared=await cachedImage(saved);
+      if (shared) return shared;
+    }
     const icon=await discover(u,brand);
     const score=quality(icon);
-    if (!icon || (prior?.src && icon.kind!=='official' && (prior.official || score<prior.score))) {
+    const downgrade=prior?.src && ((prior.official && icon?.kind!=='official') ||
+      (score<prior.score && (prior.official || icon?.kind!=='official')));
+    if (!icon || downgrade) {
       if (prior?.src) await put(store,key,{...prior,until:Date.now()+retry});
       else if (publicHost(u.hostname)) await put(store,key,{miss:true,until:Date.now()+5*60000});
       return oldImage || icon;
     }
+    const display={
+      round:brand==='chatgpt.com' && icon.src!==artwork.get(brand)[0],
+      dense:brand==='tinkercad.com',limit:score<42?score:null
+    };
     let src=icon.src;
     try {
-      src=thumbnail(icon);
+      src=thumbnail(icon,display);
       if (!src) return oldImage;
       icon.img=await fetchImage(src);
     } catch { /* Opaque images use Chrome's HTTP cache and the verified URL. */ }
     if (/^https:|^data:/.test(src)) {
-      await put(store,key,{src,score,official:icon.kind==='official',until:Date.now()+(score<48?retry:week)});
+      await put(store,key,{src,score,...display,official:icon.kind==='official',until:Date.now()+(score<48?retry:week)});
     }
-    return icon;
+    return {...icon,...display};
   }
   async function get(u,brand,key) {
     const store=await disk;
