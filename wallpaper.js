@@ -95,19 +95,37 @@
   // user simply focuses the browser's own address bar. No new permission.
   let refreshWindow=()=>{};
   if(globalThis.chrome?.windows?.getCurrent&&chrome.windows.onFocusChanged){
-    let ownWindow=null,lastFocus=null;
+    let ownWindow=null, request=0;
+    // Chrome can restore a still-visible window without a bounds event. Read
+    // both flags together and discard replies superseded by a later transition.
+    refreshWindow=()=>{
+      const current=++request;
+      chrome.windows.getCurrent(w=>{
+        if(chrome.runtime.lastError || !w || current!==request) return;
+        ownWindow=w.id;
+        minimized=w.state==='minimized';
+        windowActive=w.focused;
+        syncPlayback();
+      });
+    };
     chrome.windows.onFocusChanged.addListener(id=>{
-      lastFocus=id;if(ownWindow!==null){windowActive=id===ownWindow;syncPlayback();}
+      if (ownWindow!==null && id!==ownWindow) {
+        windowActive=false;
+        syncPlayback();
+      }
+      // WINDOW_ID_NONE may be transient during activation.
+      refreshWindow();
     });
     chrome.windows.onBoundsChanged?.addListener(w=>{
-      if(w.id!==ownWindow) return;
+      if(w.id!==ownWindow || minimized===(w.state==='minimized')) return;
       minimized=w.state==='minimized';
       syncPlayback();
+      refreshWindow();
     });
-    refreshWindow=()=>chrome.windows.getCurrent(w=>{
-      if(chrome.runtime?.lastError||!w)return;
-      minimized=w.state==='minimized';ownWindow=w.id;windowActive=lastFocus===null?w.focused:lastFocus===ownWindow;syncPlayback();
-    });
+    window.addEventListener('focus',refreshWindow);
+    window.addEventListener('blur',refreshWindow);
+    window.addEventListener('pageshow',refreshWindow);
+    document.addEventListener('visibilitychange',()=>{ if (!document.hidden) refreshWindow(); });
     refreshWindow();
   }else{
     window.addEventListener('blur',()=>{windowActive=false;syncPlayback();});
