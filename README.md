@@ -28,12 +28,12 @@ LiveTab opens each new tab with a looping wallpaper, the local time and a two-ro
 | Shortcuts | Click **+** to add a name and URL. Right-click to edit or remove a tile. Press **F2** to edit a focused tile. Ctrl-click or middle-click opens a separate tab. |
 | Layout | The first shortcut sits below **+**. Each column fills from top to bottom. Turn the mouse wheel over the shelf to scroll sideways. |
 | Move | Drag to an edge or gap. A thin line marks where the shortcut will land. Hold near either end to scroll, or press **Esc** to cancel. |
-| Swap | Drop on the center while the **⇄** badge is visible. Only those two tiles trade places. This also works inside a group. |
+| Swap | Drop on the center when the two logos appear side by side with **⇄**. Only those two tiles trade places. This also works inside a group. |
 | Group | Hold a shortcut still over another’s center for about a second. When the two miniature logos appear, release and enter a name. Hold on a group until **+** appears to add a shortcut. |
 | Manage groups | Click to open. Drag shortcuts within the popup, onto the shelf or into another group. Right-click a group to rename it or return its shortcuts to the shelf. |
 | Clock | Choose 12- or 24-hour time and toggle seconds. The date follows your computer’s local time. |
 
-The shelf stays still while you aim. Release to move the tiles. A quick center drop can swap whole groups on the shelf. Moving between the shelf and an open group always inserts the shortcut. Groups stay one level deep.
+The shelf stays still while you aim. The original shortcut dims so you can see where you started. Release to move the tiles. A quick center drop can swap whole groups on the shelf. Moving between the shelf and an open group always inserts the shortcut. Groups stay one level deep.
 
 Open **LiveTab → Details → Extension options** in `chrome://extensions`. Upload a playable video for offline use, or paste a direct video URL. LiveTab saves the remote video locally when its server permits the download and streams it otherwise. **Restore original wallpaper** changes only the background. Enable **Open bookmarks in a new tab** to make that your usual click behavior.
 

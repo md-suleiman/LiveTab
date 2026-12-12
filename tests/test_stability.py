@@ -1,5 +1,7 @@
 """Browser regression tests. See CONTRIBUTING.md for setup and commands."""
 
+import io
+import math
 import os
 import re
 import tempfile
@@ -8,6 +10,7 @@ import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+from PIL import Image
 from playwright.sync_api import expect, sync_playwright
 
 ROOT = Path(os.environ.get("LIVETAB_EXTENSION", Path(__file__).resolve().parents[1])).resolve()
@@ -471,6 +474,247 @@ class LiveTab(unittest.TestCase):
         expect(p.locator("#grid > [data-id]")).to_have_count(48)
         self.assertEqual(sorted(int(row["id"]) for row in self.saved()), list(range(48)))
 
+    def test_reverse_on_first_frame(self):
+        p = self.page
+        left, right = self.point("0"), self.point("10")
+        self.start("10")
+        p.mouse.move(*left)
+        p.mouse.up()
+        self.quiet()
+        # Reproduce a busy compositor. On a right-to-left swap the departing
+        # tile would otherwise win hit testing solely because of DOM order.
+        p.evaluate("""()=>{
+          for (const a of document.getAnimations()) {
+            if (!a.effect.target.matches('.tile')) continue;
+            a.pause();
+            a.currentTime=0;
+          }
+        }""")
+        self.assertEqual(p.evaluate("""([x,y])=>
+            document.elementFromPoint(x,y).closest('.tile').dataset.id""", left), "10")
+        p.mouse.move(*left)
+        p.mouse.down()
+        p.mouse.move(*right)
+        p.mouse.up()
+        self.quiet()
+        self.assertEqual(self.saved(), links())
+        self.assertEqual(p.evaluate("saves"), 2)
+
+    def test_click_during_settle(self):
+        p = self.page
+        self.start("0")
+        p.mouse.move(*self.point("8"), steps=6)
+        p.keyboard.press("Enter")
+        self.assertEqual(self.visits, [])
+        p.mouse.up()
+        p.wait_for_selector(".ghost", state="detached")
+        # Playwright locator.click() waits for stability and would miss the
+        # exact interval under test. Aim directly at the moving artwork.
+        p.wait_for_timeout(45)
+        pos = self.tile("0").evaluate("""e=>{
+          const r=e.firstElementChild.getBoundingClientRect();
+          return [r.x+r.width/2,r.y+r.height/2,e.getAnimations().some(a=>a.playState==='running')];
+        }""")
+        self.assertTrue(pos[2])
+        self.assertEqual(self.visits, [])
+        p.mouse.click(*pos[:2])
+        p.wait_for_url(DEST+"0")
+        self.assertEqual(self.visits, [DEST+"0"])
+
+    def test_reject_unpaired_activations(self):
+        p = self.page
+        self.assertEqual(p.locator("#grid [href],#contents [href]").count(), 0)
+        self.assertEqual(p.get_by_role("link").count(), 48)
+        self.tile("1").focus()
+        self.tile("1").evaluate("""e=>{
+          e.click();
+          for (const detail of [0, 1]) {
+            e.dispatchEvent(new MouseEvent('click',{detail,bubbles:true,cancelable:true}));
+            e.dispatchEvent(new PointerEvent('click',{detail,pointerId:1,pointerType:'mouse',
+              bubbles:true,cancelable:true}));
+          }
+          e.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));
+        }""")
+        self.quiet()
+        # Interrupt the normal click after a real down/up, then replay a
+        # delayed click. It must not consume an abandoned release.
+        p.evaluate("""window.addEventListener('click',e=>{
+          e.preventDefault(); e.stopImmediatePropagation();
+        },{capture:true,once:true})""")
+        self.tile("1").click()
+        p.evaluate("window.dispatchEvent(new Event('blur'))")
+        p.wait_for_timeout(140)
+        self.tile("1").evaluate("""e=>e.dispatchEvent(new MouseEvent('click',{
+          detail:1,bubbles:true,cancelable:true}))""")
+        self.quiet()
+        self.start("1")
+        p.mouse.move(*self.point("7"), steps=22)
+        p.mouse.up()
+        self.quiet()
+        p.wait_for_timeout(380)
+        self.tile("1").evaluate("""e=>e.dispatchEvent(new MouseEvent('click',{
+          detail:0,bubbles:true,cancelable:true}))""")
+        self.quiet()
+        self.tile("1").focus()
+        p.keyboard.press("Enter")
+        p.wait_for_url(DEST+"1")
+        self.assertEqual(self.visits, [DEST+"1"])
+
+    def test_incomplete_pointer_sequences(self):
+        p = self.page
+        for kind in ("micro", "raw-return", "outside", "lost-before-move",
+                     "resize", "coalesced", "late-up", "middle-drag"):
+            with self.subTest(kind=kind):
+                self.seed(links())
+                pos = self.point("0")
+                if kind == "raw-return":
+                    p.evaluate("""window.addEventListener('pointermove',e=>{
+                      if(e.buttons)e.stopImmediatePropagation()
+                    },true)""")
+                button = "middle" if kind == "middle-drag" else "left"
+                p.mouse.move(*pos)
+                p.mouse.down(button=button)
+                if kind == "micro":
+                    p.mouse.move(pos[0]+3, pos[1], steps=3)
+                elif kind == "outside":
+                    p.mouse.move(-10, -10, steps=18)
+                elif kind == "lost-before-move":
+                    self.tile("0").evaluate("""e=>e.dispatchEvent(new PointerEvent(
+                      'lostpointercapture',{pointerId:1,bubbles:true}))""")
+                elif kind == "coalesced":
+                    self.tile("0").evaluate("""e=>{
+                      const move=new PointerEvent('pointermove',{buttons:1,pointerId:1,
+                        clientX:e.getBoundingClientRect().left+e.offsetWidth*.5,
+                        clientY:e.getBoundingClientRect().top+e.offsetHeight*.36,bubbles:true});
+                      Object.defineProperty(move,'getCoalescedEvents',{value:()=>[
+                        {clientX:6,clientY:7}]});
+                      e.dispatchEvent(move);
+                    }""")
+                else:
+                    p.mouse.move(*self.point("4"), steps=10)
+                    if kind == "resize":
+                        p.set_viewport_size({"width": 1220, "height": 800})
+                    if kind == "late-up":
+                        p.keyboard.press("Escape")
+                        p.wait_for_timeout(350)
+                    p.mouse.move(*pos)
+                p.mouse.up(button=button)
+                self.quiet()
+                self.assertEqual(self.saved(), links())
+                self.assertEqual(p.evaluate("saves"), 0)
+                p.set_viewport_size({"width": 1240, "height": 820})
+
+    def test_preview_pixels_and_settle(self):
+        p = self.page
+        # Known, contrasting test art keeps pixel assertions independent of
+        # network access, changing brands and cross-origin canvas policies.
+        p.evaluate("""async()=>{
+          document.querySelector('video').pause();
+          const tiles=document.querySelectorAll('#grid [role=link]');
+          window.originals=[];
+          for (const [index,fill] of [[0,'#ff00da'],[8,'#00ff83']]) {
+            const c=document.createElement('canvas');
+            c.width=c.height=96;
+            const ctx=c.getContext('2d');
+            ctx.fillStyle=fill; ctx.fillRect(0,0,96,96);
+            const img=new Image(); img.src=c.toDataURL(); img.draggable=false;
+            await img.decode();
+            tiles[index].querySelector('.logo').replaceChildren(img);
+            originals.push([tiles[index],img]);
+          }
+        }""")
+
+        def frame():
+            return Image.open(io.BytesIO(p.screenshot(scale="css"))).convert("RGB")
+
+        def pixel(image, node):
+            b = node.bounding_box()
+            x, y = round(b["x"]+b["width"]/2), round(b["y"]+b["height"]/2)
+            return image.getpixel((x, y))
+
+        src = self.tile("0").locator("img")
+        dst = self.tile("8").locator("img")
+        baseline = frame()
+        source_color, target_color = pixel(baseline, src), pixel(baseline, dst)
+        self.start("0")
+        p.mouse.move(*self.point("8"), steps=25)
+        p.wait_for_timeout(100)
+        ghost = p.locator(".ghost img")
+        swap = frame()
+        self.assertEqual(pixel(swap, dst), target_color)
+        self.assertEqual(pixel(swap, ghost), source_color)
+        self.assertNotEqual(pixel(swap, src), source_color)
+        opacity = self.tile("0").evaluate("e=>Number(getComputedStyle(e).opacity)")
+        self.assertGreater(opacity, 0)
+        self.assertLess(opacity, 1)
+        marker = p.locator(".slot-marker")
+        self.assertTrue(marker.evaluate("""e=>{
+          const bg=getComputedStyle(e,'::before');
+          return bg.content==='none' && getComputedStyle(e).backgroundColor==='rgba(0, 0, 0, 0)';
+        }"""))
+        self.assertTrue(p.locator(".ghost").evaluate("e=>e.inert&&!e.querySelector('[href]')"))
+        p.mouse.move(*self.point("8", .94))
+        insert = frame()
+        self.assertEqual(pixel(insert, dst), target_color)
+        rect = marker.bounding_box()
+        x = round(rect["x"] + rect["width"])
+        y = round(rect["y"] + rect["height"] * .68)
+        self.assertTrue(any(insert.getpixel((x-dx, y)) == (199, 221, 255) for dx in range(1, 5)))
+        self.assertTrue(marker.evaluate("""e=>{
+          const line=getComputedStyle(e,'::before');
+          return parseFloat(line.width)<=4 && parseFloat(line.height)>10 &&
+            line.backgroundColor!=='rgba(0, 0, 0, 0)';
+        }"""))
+        p.mouse.move(*self.point("8"))
+        expect(p.locator(".merge-preview img")).to_have_count(2)
+        p.wait_for_timeout(275)
+        group = frame()
+        mini = p.locator(".merge-preview img")
+        self.assertEqual(pixel(group, mini.first), target_color)
+        self.assertEqual(pixel(group, mini.last), source_color)
+        p.mouse.move(*self.point("8", .90))
+        p.mouse.move(*self.point("8"))
+        expect(p.locator(".merge-preview")).to_have_count(0)
+        # Sample the actual logo rather than the tile with its label.
+        p.evaluate("""()=>{
+          const center=e=>{const r=e.getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]};
+          window.trace=[center(document.querySelector('.ghost img'))];
+          function record(){
+            if (!document.querySelector('.ghost')) trace.push(center(originals[0][1]));
+            if(trace.length<10) requestAnimationFrame(record);
+          }
+          requestAnimationFrame(record);
+        }""")
+        p.mouse.up()
+        self.quiet()
+        p.wait_for_timeout(540)
+        trace = p.evaluate("trace")
+        self.assertGreater(len(trace), 2)
+        self.assertLess(math.dist(trace[0], trace[1]), 30)
+        self.assertLess(max(math.dist(trace[0], xy) for xy in trace), 55)
+        self.assertTrue(p.evaluate("originals.every(([tile,img])=>tile.querySelector('img')===img)"))
+
+    def test_overlay_during_wheel(self):
+        p = self.page
+        self.start("0")
+        p.mouse.move(*self.point("8"), steps=18)
+        p.mouse.wheel(0, 220)
+        p.wait_for_timeout(210)
+        self.assertTrue(p.evaluate("""()=>{
+          const view=document.querySelector('#scroll');
+          const r=view.getBoundingClientRect(), m=document.querySelector('.slot-marker');
+          const b=m.getBoundingClientRect(), g=document.querySelector('.ghost').getBoundingClientRect();
+          return view.scrollLeft>0 && g.left>=r.left-1 && g.right<=r.right+1 &&
+            [...view.querySelectorAll('[data-id]')].some(n=>{
+              const a=n.getBoundingClientRect();
+              return Math.abs(a.x-b.x)<1 && Math.abs(a.y-b.y)<1;
+            });
+        }"""))
+        p.keyboard.press("Escape")
+        p.mouse.up()
+        self.quiet()
+        self.assertEqual(self.saved(), links())
+
     def test_options_sync_and_media(self):
         p = self.page
         options = self.ctx.new_page()
@@ -478,7 +722,11 @@ class LiveTab(unittest.TestCase):
         options.locator("#format").select_option("12")
         options.locator("#seconds").uncheck()
         options.locator("#open-new").check()
-        expect(self.tile("1")).to_have_attribute("target", "_blank")
+        p.bring_to_front()
+        with self.ctx.expect_page(timeout=5000) as opened:
+            self.tile("1").click()
+        opened.value.wait_for_url(DEST+"1")
+        opened.value.close()
         p.bring_to_front()
         expect(p.locator("#clock-period")).to_have_text(re.compile(r"^(AM|PM)$"))
         expect(p.locator("#clock-digits")).to_have_text(re.compile(r"^\d\d:\d\d$"))

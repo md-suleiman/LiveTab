@@ -2,9 +2,9 @@
 
 (() => {
   const {grid, scroll, popup, inside} = Shelf;
-  const threshold = 4;
+  const threshold = 2;
   const motion = new WeakMap();
-  let press, drag, frame, activation;
+  let press, drag, frame;
   const within = (x,y,r) => x>=r.left && x<=r.right && y>=r.top && y<=r.bottom;
 
   // Hit testing uses the original slots in scroll-content coordinates. The visual
@@ -28,13 +28,14 @@
     drag.shelfBounds=scroll.getBoundingClientRect();
     // Pulling out the final member also vacates its parent slot.
     if (drag.from && drag.inner.length===1) drag.emptyParent=drag.main.find(slot=>slot.id===drag.from);
-    drag.ghost = source.cloneNode(true);
-    drag.ghost.classList.add('ghost');
-    const style=getComputedStyle(source);
-    for (const prop of ['width','height','--logo','--hover']) drag.ghost.style.setProperty(prop,style.getPropertyValue(prop));
-    drag.ghost.tabIndex=-1;
-    drag.ghost.querySelector('.label')?.remove();
-    drag.ghost.removeAttribute('href'); drag.ghost.setAttribute('aria-hidden','true');
+    drag.ghost=document.createElement('div');
+    drag.ghost.className='tile ghost';
+    drag.ghost.inert=true;
+    drag.ghost.setAttribute('aria-hidden','true');
+    const logo=source.querySelector('.logo');
+    drag.size=logo.offsetWidth;
+    drag.ghost.style.setProperty('--logo',drag.size+'px');
+    drag.ghost.append(copyLogo(logo));
     document.body.append(drag.ghost);
     drag.marker = document.createElement('div');
     drag.marker.className='slot-marker'; drag.marker.hidden=true;
@@ -43,6 +44,11 @@
     source.classList.add('sorting');
     document.documentElement.classList.add('is-sorting');
     return true;
+  }
+  function copyLogo(logo) {
+    const copy=logo.cloneNode(true);
+    for (const image of copy.querySelectorAll('img')) image.decoding='sync';
+    return copy;
   }
   function cancelHold() {
     clearTimeout(drag.timer);
@@ -78,8 +84,8 @@
       preview.className='merge-preview cluster';
       const current=slot.node.querySelector('.logo');
       const children=folder?[...current.children].slice(0,3):[current];
-      for (const logo of children) preview.append(logo.cloneNode(true));
-      preview.append(drag.source.querySelector('.logo').cloneNode(true));
+      for (const logo of children) preview.append(copyLogo(logo));
+      preview.append(copyLogo(drag.source.querySelector('.logo')));
       slot.node.append(preview);
       drag.preview=preview;
     },1000);
@@ -87,6 +93,14 @@
   // Previews are overlays. Even a slow journey across five edges and four
   // centers is not an instruction to move any of the tiles along the way.
   // Only a committed drop supplies a new layout for FLIP to animate.
+  function placeGhost(x,y,bounds,scale=1) {
+    if (bounds) {
+      const pad=drag.size*scale/2+2;
+      x=Math.max(bounds.left+pad,Math.min(bounds.right-pad,x));
+      y=Math.max(bounds.top+pad,Math.min(bounds.bottom-pad,y));
+    }
+    drag.ghost.style.transform='translate3d('+x+'px,'+y+'px,0) translate(-50%,-50%) scale('+scale+')';
+  }
   function mark(slot,viewport,bounds) {
     const el=drag.marker;
     const left=bounds.left+slot.left-viewport.scrollLeft;
@@ -95,6 +109,9 @@
     drag.markerLeft=left; drag.markerTop=top;
     el.style.left=left+'px'; el.style.top=top+'px';
     el.style.width=slot.width+'px'; el.style.height=slot.height+'px';
+    const crop=[bounds.top-top,left+slot.width-bounds.right,
+      top+slot.height-bounds.bottom,bounds.left-left].map(d=>Math.max(0,d)+'px');
+    el.style.clipPath='inset('+crop.join(' ')+')';
     el.hidden=false;
   }
   function exchange(slot,viewport,bounds) {
@@ -104,10 +121,19 @@
       drag.target=slot;
       drag.intent={target:slot.id};
       drag.marker.classList.add('exchange');
-      drag.marker.style.setProperty('--hover',getComputedStyle(viewport).getPropertyValue('--hover'));
+      const logo=slot.node.firstElementChild;
+      drag.centerY=logo.offsetTop+logo.offsetHeight/2;
+      drag.marker.style.setProperty('--center',drag.centerY+'px');
       drag.ghost.classList.add('exchanging');
     }
     mark(slot,viewport,bounds);
+    // Keep both pieces of artwork visible. Fit the lifted logo on the
+    // free side of the target, including at either end of a scrolled shelf.
+    const x=drag.markerLeft+slot.width/2, y=drag.markerTop+drag.centerY;
+    const offset=drag.size*.88+3;
+    const right=x+offset+drag.size*.38<=bounds.right;
+    drag.marker.classList.toggle('reverse',!right);
+    placeGhost(x+(right?offset:-offset),y-drag.size*.24,bounds,.72);
   }
   function insert(slot,after,main,viewport,bounds,side) {
     const edge=!slot.id?'bottom':side?(after?'right':'left'):(after?'bottom':'top');
@@ -131,11 +157,12 @@
   }
   function update() {
     const {x,y}=drag;
-    drag.ghost.style.transform='translate3d('+x+'px,'+y+'px,0) translate(-50%,-38%)';
     const main=popup.hidden || !within(x,y,popup.getBoundingClientRect());
     const viewport=main?scroll:inside, slots=main?drag.main:drag.inner;
     const r=main?drag.shelfBounds:viewport.getBoundingClientRect();
-    if (!within(x,y,r) || !slots.length || (!main && drag.group)) return invalidate();
+    const over=within(x,y,r);
+    placeGhost(x,y,over?r:null);
+    if (!over || !slots.length || (!main && drag.group)) return invalidate();
     const px=x-r.left+viewport.scrollLeft, py=y-r.top+viewport.scrollTop;
     let best, distance=Infinity;
     for (const slot of slots) {
@@ -191,6 +218,7 @@
   function release() {
     const pointer=press?.pointer;
     press=null;
+    document.removeEventListener('pointerrawupdate',rawMotion,true);
     cancelAnimationFrame(frame);
     const root=document.documentElement;
     if (pointer!=null && root.hasPointerCapture(pointer)) {
@@ -203,8 +231,11 @@
     // with this transform and a new press never finishes an old animation.
     const dx=from.left-to.left, dy=from.top-to.top;
     if (Math.abs(dx)+Math.abs(dy)<.5) return;
+    // The departing tile can overlap the landing slot on the first frame.
+    // Keep the lifted tile on top for both painting and hit testing.
+    const zIndex=node===drag.source?'1':'auto';
     const animation=node.animate([
-      {transform:'translate('+dx+'px,'+dy+'px)'},{transform:'none'}
+      {transform:'translate('+dx+'px,'+dy+'px)',zIndex},{transform:'none',zIndex}
     ],{duration:285,easing:'cubic-bezier(.13,.86,.22,1)'});
     motion.set(node,animation);
     animation.onfinish=animation.oncancel=()=>{
@@ -215,8 +246,9 @@
   function restore() {
     const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
     const previous=new Map();
+    const lifted=!drag.ghost.hidden && !drag.preview;
     for (const {node,id} of [...drag.main,...drag.inner]) {
-      const visible=node===drag.source && !drag.ghost.hidden ? drag.ghost : node;
+      const visible=node===drag.source && lifted ? drag.ghost : node;
       previous.set(id,visible.getBoundingClientRect());
     }
     const pair=drag.preview && drag.ghost.hidden ? previous.get(drag.target.id) : null;
@@ -242,10 +274,23 @@
       nodes.forEach((node,i)=>{
         if (motion.has(node)) return;
         const from=previous.get(node.dataset.id) || (node.classList.contains('folder') && pair);
-        if (from?.width) settle(node,from,finalBoxes.get(node)||boxes[i]);
+        if (!from?.width) return;
+        const to=finalBoxes.get(node)||boxes[i];
+        if (node===drag.source && lifted) {
+          // The floating object is a logo, not a whole tile. Match centers
+          // and scale independently of the label or destination row height.
+          const logo=node.firstElementChild;
+          const left=from.left+from.width/2-to.width/2;
+          const top=from.top+from.height/2-logo.offsetTop-logo.offsetHeight/2;
+          settle(node,{left,top},to);
+          const scale=from.width/logo.offsetWidth;
+          if (Math.abs(scale-1)>.01) logo.animate([{scale:String(scale)},{scale:'1'}],
+            {duration:230,easing:'cubic-bezier(.2,.8,.22,1)'});
+          node.lastElementChild.animate([{opacity:0},{opacity:1}],{duration:145});
+        } else settle(node,from,to);
       });
     }
-    drag.source.classList.remove('sorting');
+    drag.source.classList.remove('sorting','committed');
     drag.ghost.remove(); drag.marker.remove();
     document.documentElement.classList.remove('is-sorting');
     drag=null;
@@ -260,6 +305,7 @@
     const {id,mode,intent,revision}=drag;
     if (!commit || !intent) return restore();
     drag.mode='committing';
+    drag.source.classList.add('committed');
     if (mode==='create') {
       drag.ghost.hidden=true;
       Shelf.edit({kind:'group',source:id,target:intent.parent,expected:revision,onClose:restore});
@@ -280,19 +326,24 @@
   document.addEventListener('selectstart',e=>{
     if (press || (drag && !drag.saving) || e.target.closest?.('.tile')) e.preventDefault();
   });
-  // Only a released press on the original tile can authorize one native
-  // pointer click. A drag, an aborted press or an unmatched up grants none.
-  // This verdict is independent of pointer capture and of the async save.
+  // Mouse: pressed -> released -> trusted click, or pressed -> moved ->
+  // dragging -> drop/cancel. A moved press cannot become a click again.
+  // Neither rendering nor a pending storage write grants navigation.
   const tileFor=e=>e.target.closest?.('#grid > .tile, #contents > .tile');
-  const moved=e=>Math.hypot(e.clientX-press.x,e.clientY-press.y)>=threshold;
+  const moved=e=>Math.hypot(e.clientX-press.x,e.clientY-press.y)*press.scale>=threshold;
   const matches=e=>press && e.pointerId===press.pointer;
+  const discardRelease=()=>{ if (press?.phase==='released') release(); };
+  function observeMotion(e) {
+    if (press.phase==='pressed' && (moved(e) || e.getCoalescedEvents?.().some(moved))) {
+      press.phase='moved';
+    }
+  }
 
   document.addEventListener('pointerdown',e=>{
-    if (!e.isPrimary) return;
-    activation=null;
     if (press) finish();
     const node=tileFor(e);
-    if (!node || (e.button!==0 && e.button!==1)) return;
+    if (!e.isTrusted || !e.isPrimary || !node || (e.button!==0 && e.button!==1) ||
+        e.buttons!==(e.button===1?4:1)) return;
     const sortable=node.dataset.id && !e.ctrlKey && !e.metaKey && !e.shiftKey && e.button===0;
     const painted=new Map();
     for (const tile of [...grid.children,...inside.children]) {
@@ -301,58 +352,103 @@
       painted.set(tile,{x:box.left+box.width/2,y:box.top+box.height*.38});
     }
     press={phase:'pressed',node,pointer:e.pointerId,button:e.button,
-      x:e.clientX,y:e.clientY,painted,sortable:sortable && !drag};
+      x:e.clientX,y:e.clientY,scale:Math.max(1,devicePixelRatio),painted,sortable:sortable && !drag};
+    document.addEventListener('pointerrawupdate',rawMotion,{capture:true,passive:true});
   },true);
+
+  // Raw samples catch out-and-back movement between two browser frames.
+  // They only latch movement. Layout work stays on the normal move stream.
+  function rawMotion(e) {
+    if (matches(e) && press.phase==='pressed') observeMotion(e);
+  }
   document.addEventListener('pointermove',e=>{
     if (!matches(e)) return;
-    if (!(e.buttons & (press.button===1 ? 4 : 1))) return finish();
-    if (press.phase==='pressed') {
-      if (!moved(e) && !e.getCoalescedEvents?.().some(moved)) return;
-      press.phase='dragging';
+    if (press.phase==='released' || e.buttons!==(press.button===1?4:1)) return finish();
+    observeMotion(e);
+    if (press.phase==='pressed') return;
+    if (press.phase==='moved') {
       if (!press.sortable) return release();
+      press.phase='dragging';
       if (!start(e)) return;
       frame=requestAnimationFrame(autoScroll);
     }
     drag.x=e.clientX; drag.y=e.clientY; update();
   },true);
+
+  // Middle clicks on buttons may start Chrome autoscroll and never emit
+  // auxclick. Prevent autoscroll, then use the matched, stationary release.
+  document.addEventListener('mousedown',e=>{
+    if (e.button===1 && tileFor(e)) e.preventDefault();
+  },true);
   document.addEventListener('pointerup',e=>{
     if (!matches(e)) return;
-    if (press.phase==='pressed') {
-      if (!moved(e) && tileFor(e)===press.node && e.button===press.button) {
-        activation={node:press.node,pointer:press.pointer,button:e.button};
+    if (!e.isTrusted || e.buttons || e.button!==press.button) return finish();
+    if (press.phase!=='dragging') {
+      observeMotion(e);
+      if (press.phase!=='pressed' || tileFor(e)!==press.node) return release();
+      if (e.button===1) {
+        const {node}=press;
+        release();
+        if (node.matches('[role=link]')) Shelf.activate(node,e);
+        return;
       }
-      return release();
+      press.phase='released';
+      press.up=e.timeStamp;
+      press.endX=e.clientX; press.endY=e.clientY;
+      // Chrome dispatches the matching click in this input task. If it
+      // never arrives, retire this specific release at the task boundary.
+      const released=press;
+      scheduler.postTask(()=>{ if (press===released) release(); });
+      return;
     }
     if (e.clientX!==drag.x || e.clientY!==drag.y) {
       drag.x=e.clientX; drag.y=e.clientY; update();
     }
     finish(true);
   },true);
+
   function checkActivation(e) {
-    if (e.button===2) return;
     const node=tileFor(e);
-    if (!node) return;
-    // Keyboard and assistive activation have no physical pointer gesture.
-    if (!e.detail && !e.pointerType && !press && !drag) return;
-    const ticket=activation;
-    activation=null;
-    if (ticket && ticket.node===node && ticket.button===e.button &&
-        (e.pointerId==null || e.pointerId===ticket.pointer)) return;
+    if (!node) return discardRelease();
+    if (e.button===2) return;
+    // None of these buttons has a default navigation action, including
+    // copies in a fading popup. Only this path may open a pointer target.
     e.preventDefault();
     e.stopImmediatePropagation();
+    const allowed=press?.phase==='released' && press.node===node &&
+      matches(e) && press.button===e.button && e.timeStamp>=press.up &&
+      e.type==='click' && e.detail>0 && !!e.pointerType &&
+      Math.abs(press.endX-e.clientX)<1 && Math.abs(press.endY-e.clientY)<1;
+    const assistive=!press && !drag && !e.detail && !e.pointerType &&
+      e.pointerId===-1 && e.type==='click' && node===document.activeElement;
+    discardRelease();
+    if (e.isTrusted && (allowed || assistive)) Shelf.activate(node,e,assistive);
   }
   document.addEventListener('click',checkActivation,true);
   document.addEventListener('auxclick',checkActivation,true);
   document.addEventListener('keydown',e=>{
-    if (press && e.key==='Escape') {e.preventDefault();e.stopImmediatePropagation();finish();}
+    discardRelease();
+    if (press && e.key==='Escape') {
+      e.preventDefault(); e.stopImmediatePropagation(); finish(); return;
+    }
+    const node=tileFor(e);
+    if (!node || !['Enter',' '].includes(e.key)) return;
+    e.preventDefault();
+    if (!e.isTrusted || e.repeat || press || drag || node!==document.activeElement) return;
+    Shelf.activate(node,e,true);
   },true);
   for (const event of ['pointercancel','lostpointercapture']) {
-    document.addEventListener(event,e=>{
-      if (matches(e) && (event==='pointercancel' || e.target===document.documentElement)) finish();
-    },true);
+    document.addEventListener(event,e=>{ if (matches(e)) finish(); },true);
+  }
+  document.addEventListener('pointerout',e=>{
+    if (!e.relatedTarget && matches(e) && press.phase!=='dragging') finish();
+  },true);
+  for (const event of ['wheel','contextmenu','keyup','focusin']) {
+    document.addEventListener(event,discardRelease,true);
   }
   for (const view of [scroll,inside,window]) {
     view.addEventListener('scroll',()=>{
+      discardRelease();
       press?.painted.clear();
       if (drag && !drag.saving) {
         if (view===window) drag.shelfBounds=scroll.getBoundingClientRect();
@@ -363,11 +459,13 @@
   document.addEventListener('shelfchange',e=>{
     // Keep the active snapshot stable. The locked write compares revisions
     // before saving and restore() always reads the latest committed data.
+    discardRelease();
     if (drag) e.preventDefault();
     else if (press) release();
   });
   document.addEventListener('livetabinactive',()=>finish());
   window.addEventListener('blur',()=>finish());
   window.addEventListener('resize',()=>finish());
+  window.addEventListener('pagehide',()=>finish());
   document.addEventListener('visibilitychange',()=>{if(document.hidden) finish();});
 })();

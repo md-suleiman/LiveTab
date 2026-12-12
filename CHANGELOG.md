@@ -2,6 +2,13 @@
 
 ## Current release
 
+- Shortcuts open through a checked mouse gesture, keyboard command or focused accessibility action. Tiles and previews have no browser link destination.
+- Track brief movements between frames, including a drag that comes back to the starting point. Interrupted gestures discard their permission to open a shortcut.
+- Show both logos beside a small swap arrow. Dim the source, keep insertion lines inside the shelf and align the landing animation with the lifted logo.
+- Check rendered artwork, wheel scrolling, interrupted presses and delayed clicks in Chromium.
+
+## Earlier interaction fixes
+
 - Only a matching press and release can activate a shortcut with the mouse. Dragging back to the starting point, losing capture or switching tabs cancels navigation.
 - A line marks insertions and an arrow badge marks swaps. Passing over tiles leaves their positions unchanged. A swap moves only the selected pair.
 - Bookmark, group and wallpaper forms show field-specific errors and focus the first invalid entry. Editing a clock preference in another tab preserves an unfinished video URL.

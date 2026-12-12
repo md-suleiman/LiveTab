@@ -47,7 +47,8 @@ const Shelf = (() => {
   }
   function tile(item) {
     const folder = Bookmarks.isFolder(item);
-    const node = document.createElement(item && !folder ? 'a' : 'button');
+    const node = document.createElement('button');
+    node.type = 'button';
     node.className = 'tile';
     node.draggable = false;
     if (!item) {
@@ -60,6 +61,9 @@ const Shelf = (() => {
     if (folder) {
       node.classList.add('folder');
       node.setAttribute('aria-controls', 'folder');
+    } else {
+      // The URL lives in the record, never in the draggable DOM or its clones.
+      node.setAttribute('role','link');
     }
     const label = document.createElement('span');
     label.className = 'label';
@@ -74,7 +78,6 @@ const Shelf = (() => {
     else container.insertBefore(node,next);
   }
   function reconcile(container, items, pool) {
-    const target=LT.openNew() ? '_blank' : '_self';
     const nodes = items.map(item => {
       if (!item) return container.querySelector('.add') || tile(null);
       let node = pool.get(item.id);
@@ -86,11 +89,6 @@ const Shelf = (() => {
         node.setAttribute('aria-label', item.name);
       }
       if (folder) node.setAttribute('aria-expanded', String(folderId === item.id));
-      else {
-        if (node.href !== item.url) node.href = item.url;
-        if (node.target!==target) node.target=target;
-        if (!node.rel) node.rel='noopener noreferrer';
-      }
       const key = folder ? JSON.stringify(item.children.slice(0,4).map(child => [child.id,child.url])) : item.url;
       if (artwork.get(node) !== key) {
         const old = node.querySelector(':scope > .logo');
@@ -132,6 +130,7 @@ const Shelf = (() => {
       const exit = popup.cloneNode(true);
       for (const el of [exit,...exit.querySelectorAll('[id]')]) el.removeAttribute('id');
       exit.inert = true;
+      exit.setAttribute('aria-hidden','true');
       exit.classList.add('closing');
       document.body.append(exit);
       exit.lastElementChild.scrollTop=inside.scrollTop;
@@ -165,7 +164,6 @@ const Shelf = (() => {
     positionPopup();
   }
   // Slot zero is the add button. Width changes only the visible range.
-  const cell = index => [Math.floor(index / 2) + 1, index % 2 + 1];
   function render() {
     const pool = tilePool();
     grid.classList.toggle('empty', !entries.length);
@@ -274,21 +272,42 @@ const Shelf = (() => {
     if (!menu.contains(e.target)) menu.hidden = true;
     if (!popup.hidden && !e.target.closest('#folder,#menu,#editor,.tile')) closeFolder();
   });
-  document.addEventListener('click',e => {
-    const node = e.target.closest('.tile');
-    if (!node || e.defaultPrevented) return;
-    if (node.classList.contains('add')) { closeFolder(); edit({kind:'link'}); }
-    else if (node.classList.contains('folder')) {
-      if (folderId === node.dataset.id) closeFolder();
+  // Called only after an input gesture is authorized. Recheck the live
+  // record under its stable ID so a detached or stale tile can't navigate.
+  function activate(node, event, keyboard=false) {
+    if (node.parentNode!==grid && node.parentNode!==inside) return;
+    if (node.classList.contains('add')) {
+      if (!event.button) { closeFolder(); edit({kind:'link'}); }
+      return;
+    }
+    const id=node.dataset.id;
+    if (node.classList.contains('folder')) {
+      if (event.button===1) return;
+      if (folderId===id) closeFolder();
       else {
         folderTile()?.setAttribute('aria-expanded','false');
-        folderId = node.dataset.id;
+        folderId=id;
         inside.scrollTop=0;
         drawFolder();
-        if (!e.detail) inside.querySelector('.tile')?.focus({preventScroll:true});
+        if (keyboard) inside.querySelector('.tile')?.focus({preventScroll:true});
       }
-    } else if (!inside.contains(node)) closeFolder();
-  });
+      return;
+    }
+    try {
+      const {item}=Bookmarks.locate(Bookmarks.read(),id);
+      if (item.url!==artwork.get(node) || Bookmarks.isFolder(item)) return refresh();
+      const url=new URL(item.url);
+      if (!['https:','http:'].includes(url.protocol) || url.username || url.password) return;
+      const background=event.button===1 || event.ctrlKey || event.metaKey;
+      if (background || LT.openNew() || event.shiftKey) {
+        chrome.tabs.create({url:url.href,active:!background || event.shiftKey})
+          .catch(()=>notice('Could not open the shortcut.'));
+      } else location.assign(url.href);
+    } catch {
+      notice('This shortcut is no longer available. Please try again.');
+      refresh();
+    }
+  }
   document.addEventListener('keydown',e => {
     if (document.documentElement.classList.contains('is-sorting')) return;
     if (e.key === 'Escape' && !editor.open) {
@@ -343,5 +362,5 @@ const Shelf = (() => {
     }
   });
   refresh();
-  return {grid,scroll,popup,inside,cell,edit,notice,refresh,revision:()=>JSON.stringify(entries),folderId:()=>folderId};
+  return {grid,scroll,popup,inside,activate,edit,notice,refresh,revision:()=>JSON.stringify(entries),folderId:()=>folderId};
 })();
