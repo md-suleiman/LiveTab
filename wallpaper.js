@@ -17,6 +17,14 @@
         syncPlayback();
       }
     });
+    chrome.tabs.onAttached.addListener((id,info)=>{
+      if (id!==ownTab?.id) return;
+      ownTab.windowId=info.newWindowId;
+      chrome.tabs.getCurrent(tab=>{
+        if (!chrome.runtime.lastError && tab) { tabActive=tab.active; syncPlayback(); }
+      });
+      refreshWindow();
+    });
     chrome.tabs.getCurrent(tab=>{
       if (!tab || chrome.runtime.lastError) return;
       ownTab=tab;
@@ -47,7 +55,10 @@
     const g=generation;
     function reveal(){
       cancelReveal();
-      if(g===generation&&canAnimate()&&video.readyState>=2&&!video.paused)still.classList.remove('ready');
+      if(g===generation&&canAnimate()&&video.readyState>=2&&!video.paused){
+        still.classList.remove('ready');
+        still.width=still.height=1;
+      }
     }
     if(video.requestVideoFrameCallback)frameRequest=video.requestVideoFrameCallback(reveal);
     frameTimer=setTimeout(reveal,400);
@@ -82,6 +93,7 @@
   window.addEventListener('pagehide',()=>{captureStill();cancelReveal();video.pause();video.classList.remove('ready');active=false;});
   // Chrome window focus events handle Alt+Tab without pausing when the
   // user simply focuses the browser's own address bar. No new permission.
+  let refreshWindow=()=>{};
   if(globalThis.chrome?.windows?.getCurrent&&chrome.windows.onFocusChanged){
     let ownWindow=null,lastFocus=null;
     chrome.windows.onFocusChanged.addListener(id=>{
@@ -92,10 +104,11 @@
       minimized=w.state==='minimized';
       syncPlayback();
     });
-    chrome.windows.getCurrent(w=>{
+    refreshWindow=()=>chrome.windows.getCurrent(w=>{
       if(chrome.runtime?.lastError||!w)return;
       minimized=w.state==='minimized';ownWindow=w.id;windowActive=lastFocus===null?w.focused:lastFocus===ownWindow;syncPlayback();
     });
+    refreshWindow();
   }else{
     window.addEventListener('blur',()=>{windowActive=false;syncPlayback();});
     window.addEventListener('focus',()=>{windowActive=true;syncPlayback();});

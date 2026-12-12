@@ -4,20 +4,27 @@ LiveTab has no account system, analytics, advertising or developer-operated back
 
 ## In your Chrome profile
 
-LiveTab keeps shortcut names, URLs, order, folder contents, opening behavior, clock preferences and wallpaper settings in localStorage. Wallpaper settings can include the supplied video URL, a file name and a small JPEG preview. Uploaded videos and downloadable remote videos live in IndexedDB. Settings are shared between LiveTab tabs in the same profile. They are not sent to Chrome Sync by LiveTab.
+LiveTab starts with no shortcuts or groups. It stores shortcut IDs, names, URLs, order, group membership, opening behavior, clock preferences and wallpaper settings in `localStorage`. Wallpaper settings can include a video URL, a file name and a small JPEG preview. Uploaded videos and downloaded remote videos live in IndexedDB. Open LiveTab tabs in the same profile share these changes. LiveTab does not send them to Chrome Sync.
 
-Deleting a shortcut removes its saved entry. Replacing a locally saved wallpaper schedules the old video for deletion. **Restore original wallpaper** affects the background only. Readable icon images are cached locally by site origin. LiveTab refreshes cached images after seven days when possible and limits the disk cache to 256 entries. Uninstalling LiveTab removes its extension storage.
+Deleting a shortcut removes its shelf entry. A cached icon may remain after deletion. Replacing a locally saved wallpaper schedules the previous video for deletion. **Restore original wallpaper** affects the background only. Uninstalling LiveTab can remove its local data.
+
+### Icon cache
+
+LiveTab keeps up to 256 icon entries in Cache Storage, keyed by site origin and recognized service. Where Chrome allows it, the cache holds a small PNG. Otherwise it can hold the image URL, and Chrome’s HTTP cache determines when another request is needed. LiveTab normally checks for a newer icon on the next lookup after seven days. It retries some low-resolution or failed refreshes sooner and keeps a usable cached image during refresh.
 
 ## When LiveTab contacts another service
 
 | Action | Destination and data |
 | --- | --- |
 | Open a tab with the default wallpaper | The bundled video and poster load from the extension. Any saved shortcuts can trigger the icon requests below. |
-| Display a shortcut | Recognized brands can request fixed image URLs from GitHub, Google or jsDelivr. Fallbacks check Chrome’s local favicon service using the shortcut URL, request the site's own `/favicon.ico`, and can send its hostname to Google’s favicon service. The site request can also occur for local addresses. Remote icon URLs omit the saved path and query. |
+| Display a recognized service | LiveTab can request a fixed artwork URL from the service or its image host. It selects the service locally, including when several products share a domain. |
+| Find a site icon | LiveTab can request the site’s HTTPS homepage, same-origin web app manifest and icon files. If needed, it can check Chrome’s local favicon cache using the full shortcut URL and send the hostname to Google’s favicon service. External icon lookups omit the saved path, query and fragment. |
 | Submit a text search | Chrome sends the query to your configured search provider. Entering an address or opening a shortcut navigates directly to the destination. |
 | Set a remote wallpaper | The extension requests the video URL from its host. If it cannot cache the download, new tabs stream from that host. Uploading a local file avoids contacting a video host. |
 
-External services receive normal connection information, including your IP address. Image requests suppress the referrer. Chrome’s cookie and privacy settings govern browser requests.
+Icon discovery skips external lookups for IP literals, single-label hosts and common local suffixes such as `.local` and `.internal`. This check uses the hostname, so a private site with a public-looking domain can still trigger requests.
+
+External services receive normal connection information, including your IP address. Icon discovery requests omit the referrer. Homepage and manifest requests omit credentials. Ordinary image and video requests follow Chrome’s cookie and privacy settings.
 
 ## Requested permissions
 
@@ -25,6 +32,4 @@ External services receive normal connection information, including your IP addre
 - **favicon** gives the extension access to Chrome’s cached favicon images.
 - **unlimitedStorage** supports storing large videos in the extension’s IndexedDB. Disk space still limits storage.
 
-LiveTab declares no host permissions, content scripts or background service worker. It executes packaged JavaScript. Optional brand images are loaded at runtime from [Dashboard Icons](https://dashboardicons.com/), [selfh.st Icons](https://selfh.st/icons/) and [LobeHub Icons](https://lobehub.com/icons).
-
-selfh.st distributes its icon collection under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). LiveTab references the hosted images. The release ZIP includes the LiveTab icon and bundled wallpaper.
+LiveTab declares no host permissions, bookmarks permission, content scripts or background service worker. Chrome’s cross-origin rules limit which sites allow metadata and image data to be read. All executable code ships with the extension.

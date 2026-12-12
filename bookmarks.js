@@ -40,13 +40,15 @@ const Bookmarks = (() => {
     source.list.splice(source.index, 1);
     entries.splice(entries.indexOf(target.item), 1, {id:LT.id(), name, children:[target.item, source.item]});
   }
-  async function change(operation) {
+  async function change(operation, expected) {
     return navigator.locks.request(LT.keys.links, () => {
       let entries;
       try { entries = read(); } catch { throw Error('Saved shortcuts could not be read. Your stored data has been preserved.'); }
+      const before = JSON.stringify(entries);
+      if (expected !== undefined && before !== expected) throw Error('Shortcuts changed in another tab. Please try again.');
       operation(entries);
       const next = entries.filter(item => !isFolder(item) || item.children.length);
-      LT.write(LT.keys.links, next);
+      if (JSON.stringify(next) !== before) LT.write(LT.keys.links, next);
       return next;
     });
   }

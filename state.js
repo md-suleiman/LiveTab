@@ -20,7 +20,10 @@ const LT = (() => {
   const openNew = () => read(keys.openNew,false) === true;
   function webURL(s) {
     s=s.trim(); if(!s || /\s/.test(s)) throw Error('Enter a valid website URL.');
-    if (!/^[a-z][a-z\d+.-]*:\/\//i.test(s)) s='https://'+s;
+    if (!/^https?:\/\//i.test(s)) {
+      if (/^(?:javascript|data|file|blob|mailto|https?):/i.test(s) || /^[a-z][a-z\d+.-]*:(?!\d+(?:[/?#]|$))/i.test(s) || /^[\\/]/.test(s)) throw Error('Use an HTTP or HTTPS URL.');
+      s='https://'+s;
+    }
     const u=new URL(s);
     if(!['http:','https:'].includes(u.protocol)||!u.hostname||u.username||u.password) throw Error('Use an HTTP or HTTPS URL.');
     return u.href;
@@ -35,7 +38,12 @@ const LT = (() => {
     if(!dbPromise) dbPromise=new Promise((resolve,reject)=>{
       const r=indexedDB.open('LiveTabMedia',1);
       r.onupgradeneeded=()=>r.result.createObjectStore('videos');
-      r.onsuccess=()=>resolve(r.result); r.onerror=()=>{dbPromise=null;reject(r.error);};
+      r.onsuccess=()=>{
+        const database=r.result;
+        database.onversionchange=()=>{database.close();dbPromise=null;};
+        database.onclose=()=>{dbPromise=null;};
+        resolve(database);
+      }; r.onerror=()=>{dbPromise=null;reject(r.error);};
     });
     return dbPromise;
   }

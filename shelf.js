@@ -44,21 +44,54 @@ const Shelf = (() => {
       return node;
     }
     node.dataset.id = item.id;
-    node.title = item.name;
     if (folder) {
       node.classList.add('folder');
-      node.setAttribute('aria-expanded', String(folderId === item.id));
       node.setAttribute('aria-controls', 'folder');
-    } else {
-      node.href = item.url;
-      if (LT.openNew()) { node.target = '_blank'; node.rel = 'noopener'; }
     }
     const label = document.createElement('span');
     label.className = 'label';
-    label.textContent = item.name;
-    node.append(logo(item), label);
+    node.append(label);
     return node;
   }
+  // A reorder changes positions, never image URLs. Keep the original loaded
+  // elements in both collections and update only fields that actually changed.
+  const artwork = new WeakMap();
+  function reconcile(container, items, pool) {
+    const nodes = items.map(item => {
+      if (!item) return container.querySelector('.add') || tile(null);
+      let node = pool.get(item.id);
+      const folder = Bookmarks.isFolder(item);
+      if (!node || node.classList.contains('folder') !== folder) node = tile(item);
+      if (node.title !== item.name) {
+        node.title = item.name;
+        node.lastElementChild.textContent = item.name;
+        node.setAttribute('aria-label', item.name);
+      }
+      if (folder) node.setAttribute('aria-expanded', String(folderId === item.id));
+      else {
+        if (node.href !== item.url) node.href = item.url;
+        node.target = LT.openNew() ? '_blank' : '_self';
+        node.rel = 'noopener noreferrer';
+      }
+      const key = folder ? JSON.stringify(item.children.slice(0,4).map(child => child.url)) : item.url;
+      if (artwork.get(node) !== key) {
+        const old = node.querySelector(':scope > .logo');
+        if (old) old.replaceWith(logo(item));
+        else node.prepend(logo(item));
+        artwork.set(node, key);
+      }
+      return node;
+    });
+    nodes.forEach((node,index) => {
+      const next = container.children[index] || null;
+      if (next === node) return;
+      if (node.isConnected && container.moveBefore) container.moveBefore(node,next);
+      else container.insertBefore(node,next);
+    });
+    while (container.children.length > nodes.length) container.lastElementChild.remove();
+  }
+  const tilePool = () => new Map([...document.querySelectorAll('#grid > [data-id],#contents > [data-id]')]
+    .map(node => [node.dataset.id,node]));
   const folderTile = () => [...grid.children].find(el => el.dataset.id === folderId);
   function closeFolder() {
     folderTile()?.setAttribute('aria-expanded','false');
@@ -69,55 +102,44 @@ const Shelf = (() => {
     const anchor = folderTile()?.getBoundingClientRect();
     if (!anchor) return closeFolder();
     const margin = 8, width = popup.offsetWidth;
-    const below = innerHeight-anchor.bottom-margin*2, above = anchor.top-margin*2;
+    // Leave both rows reachable when dragging members out to another tile.
+    const shelf = grid.getBoundingClientRect();
+    const below = innerHeight-shelf.bottom-margin*2, above = shelf.top-margin*2;
     const lower = below >= Math.min(265,popup.scrollHeight) || below >= above;
     popup.style.maxHeight = Math.max(86,lower?below:above)+'px';
     popup.style.left = Math.max(margin,Math.min(innerWidth-width-margin,anchor.left+(anchor.width-width)/2))+'px';
-    popup.style.top = Math.max(margin, Math.min(innerHeight-popup.offsetHeight-margin, lower?anchor.bottom+margin:anchor.top-popup.offsetHeight-margin))+'px';
+    popup.style.top = Math.max(margin, Math.min(innerHeight-popup.offsetHeight-margin, lower?shelf.bottom+margin:shelf.top-popup.offsetHeight-margin))+'px';
   }
-  function drawFolder() {
+  function drawFolder(pool = tilePool()) {
     if (!folderId) return;
     const group = entries.find(item => item.id === folderId);
     if (!Bookmarks.isFolder(group)) return closeFolder();
     byId('folder-name').textContent = group.name;
     popup.hidden = false;
     folderTile()?.setAttribute('aria-expanded','true');
-    inside.replaceChildren(...group.children.map(tile));
+    reconcile(inside, group.children, pool);
     positionPopup();
   }
-  function columns() {
-    const style = getComputedStyle(grid), gap = parseFloat(style.columnGap);
-    return Math.max(1, Math.floor((scroll.clientWidth-12+gap+.5)/(parseFloat(style.gridAutoColumns)+gap)));
-  }
-  function cell(i,cols) {
-    const offset = i%(cols*2);
-    return [Math.floor(i/(cols*2))*cols+offset%cols+1, Math.floor(offset/cols)+1];
-  }
-  function layout() {
-    const cols = columns();
-    [...grid.children].forEach((node,i) => {
-      const [col,row] = cell(i,cols);
-      node.style.gridArea = row+' / '+col;
-    });
-    positionPopup();
-  }
+  // Slot zero is the add button. Width changes only the visible range.
+  const cell = index => [Math.floor(index / 2) + 1, index % 2 + 1];
   function render() {
+    const pool = tilePool();
     grid.classList.toggle('empty', !entries.length);
-    grid.replaceChildren(tile(null), ...entries.map(tile));
-    layout();
-    drawFolder();
+    reconcile(grid, [null, ...entries], pool);
+    drawFolder(pool);
   }
   function refresh() {
-    try { entries = Bookmarks.read(); render(); }
-    catch { render(); notice('Saved shortcuts could not be read. Your stored data has been preserved.'); }
+    try { entries = Bookmarks.read(); }
+    catch { notice('Saved shortcuts could not be read. Your stored data has been preserved.'); }
+    render();
   }
-  async function save(operation) {
-    await Bookmarks.change(operation);
+  async function save(operation, expected) {
+    await Bookmarks.change(operation, expected);
     refresh();
   }
   function edit(next) {
     menu.hidden = true;
-    action = next;
+    action = next.id ? {...next,expected:JSON.stringify(entries)} : next;
     const item = next.id && Bookmarks.locate(entries,next.id).item;
     const group = next.kind !== 'link';
     byId('name-label').textContent = group ? 'Group name' : 'Name';
@@ -129,26 +151,31 @@ const Shelf = (() => {
     editor.showModal();
     byId('name').focus(); byId('name').select();
   }
-  byId('cancel').onclick = () => editor.close();
+  const cancel = byId('cancel');
+  cancel.onclick = () => editor.close();
+  editor.addEventListener('cancel',event=>{ if (cancel.disabled) event.preventDefault(); });
   byId('edit-form').onsubmit = async e => {
     e.preventDefault();
     const submit = editor.querySelector('[type=submit]');
     if (submit.disabled) return;
-    submit.disabled = true;
+    submit.disabled = cancel.disabled = true;
     try {
       const name = byId('name').value.trim(), task = action;
       if (!name) throw Error('Enter a name.');
       const url = task.kind === 'link' ? LT.webURL(byId('url').value) : null;
-      await save(list => {
+      // A pending pair is still projected behind the dialog. Its close handler
+      // performs the single animated reconciliation after the write succeeds.
+      const commit = task.kind === 'group' ? Bookmarks.change : save;
+      await commit(list => {
         if (task.kind === 'group') return Bookmarks.group(list, task.source, task.target, name);
         if (!task.id) { list.push({id:LT.id(),name,url}); return; }
         const item = Bookmarks.locate(list,task.id).item;
         item.name = name;
         if (url) item.url = url;
-      });
+      }, task.expected);
       editor.close();
     } catch (err) { byId('error').textContent = err.message; byId('error').hidden = false; }
-    finally { submit.disabled = false; }
+    finally { submit.disabled = cancel.disabled = false; }
   };
   function context(node, x, y) {
     menuId = node.dataset.id;
@@ -162,7 +189,11 @@ const Shelf = (() => {
   }
   document.addEventListener('contextmenu', e => {
     const node = e.target.closest('.tile[data-id]');
-    if (node) { e.preventDefault(); context(node,e.clientX,e.clientY); }
+    if (!node) return;
+    e.preventDefault();
+    if (document.documentElement.classList.contains('is-sorting')) return;
+    const rect = node.getBoundingClientRect();
+    context(node, e.clientX || rect.left, e.clientY || rect.bottom);
   });
   byId('modify').onclick = () => {
     try { edit({kind:Bookmarks.isFolder(Bookmarks.locate(entries,menuId).item)?'rename':'link',id:menuId}); }
@@ -186,14 +217,24 @@ const Shelf = (() => {
     if (node.classList.contains('add')) { closeFolder(); edit({kind:'link'}); }
     else if (node.classList.contains('folder')) {
       if (folderId === node.dataset.id) closeFolder();
-      else { folderId = node.dataset.id; inside.scrollTop=0; drawFolder(); }
+      else {
+        folderTile()?.setAttribute('aria-expanded','false');
+        folderId = node.dataset.id;
+        inside.scrollTop=0;
+        drawFolder();
+        if (!e.detail) inside.querySelector('.tile')?.focus({preventScroll:true});
+      }
     } else if (!inside.contains(node)) closeFolder();
   });
   document.addEventListener('keydown',e => {
     if (e.key === 'Escape' && !editor.open) {
-      if (!menu.hidden) menu.hidden=true;
+      if (!menu.hidden) {
+        menu.hidden=true;
+        tilePool().get(menuId)?.focus({preventScroll:true});
+      }
       else { folderTile()?.focus(); closeFolder(); }
     }
+    if (document.documentElement.classList.contains('is-sorting')) return;
     const node = e.target.closest('.tile[data-id]');
     if (node && (e.key==='F2' || e.key==='ContextMenu' || (e.shiftKey && e.key==='F10'))) {
       e.preventDefault();
@@ -208,7 +249,8 @@ const Shelf = (() => {
     scroll.scrollLeft += unit*(Math.abs(e.deltaX)>Math.abs(e.deltaY)?e.deltaX:e.deltaY);
   },{passive:false});
   scroll.addEventListener('scroll',positionPopup);
-  new ResizeObserver(layout).observe(scroll);
+  window.addEventListener('scroll',positionPopup,{passive:true});
+  new ResizeObserver(positionPopup).observe(scroll);
   window.addEventListener('resize',positionPopup);
   window.addEventListener('storage',e => {
     if ([LT.keys.links,LT.keys.openNew,null].includes(e.key)) {
@@ -217,5 +259,5 @@ const Shelf = (() => {
     }
   });
   refresh();
-  return {grid,scroll,popup,inside,cell,columns,save,edit,notice,folderId:()=>folderId};
+  return {grid,scroll,popup,inside,cell,edit,notice,refresh,revision:()=>JSON.stringify(entries),folderId:()=>folderId};
 })();

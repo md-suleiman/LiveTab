@@ -8,3 +8,9 @@ node_modules/
 Thumbs.db
 desktop.ini
 *.log
+*.dpapi
+*.bak
+bookmarks.txt
+bookmarks*.json
+backups/
+browser-profile/

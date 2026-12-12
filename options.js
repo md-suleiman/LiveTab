@@ -23,7 +23,14 @@
       return poster;
     }finally{v.pause();v.removeAttribute('src');v.load();}
   }
-  async function commit(w){const previous=LT.wallpaper();LT.write(LT.keys.wallpaper,w);if(previous.kind==='blob'&&previous.id!==w.id)LT.deleteBlob(previous.id).catch(()=>{});refresh();}
+  async function commit(w){
+    await navigator.locks.request(LT.keys.wallpaper,()=>{
+      const previous=LT.wallpaper();
+      LT.write(LT.keys.wallpaper,w);
+      if(previous.kind==='blob' && previous.id!==w.id) LT.deleteBlob(previous.id).catch(()=>{});
+    });
+    refresh();
+  }
   async function saveBlob(blob, details){
     if(!blob.size)throw Error('The video is empty.');
     const object=URL.createObjectURL(blob);let poster;
@@ -32,7 +39,7 @@
     try{await commit({kind:'blob',id,poster,...details});}catch(e){await LT.deleteBlob(id).catch(()=>{});throw e;}
   }
   $('wallpaper-form').addEventListener('submit',async e=>{
-    e.preventDefault();if(busy)return;setBusy(true);status('Loading video…');
+    e.preventDefault();if(busy)return;setBusy(true);status('Loading videoâ€¦');
     try{
       const url=LT.videoURL($('video-url').value);
       // Cache locally when the video server allows a normal cross-origin fetch.
@@ -44,7 +51,7 @@
   });
   $('choose').addEventListener('click',()=>$('file').click());
   $('file').addEventListener('change',async()=>{
-    const file=$('file').files?.[0];if(!file||busy)return;setBusy(true);status('Saving video…');
+    const file=$('file').files?.[0];if(!file||busy)return;setBusy(true);status('Saving videoâ€¦');
     try{await saveBlob(file,{name:file.name});status('Wallpaper saved.');}catch(err){status(err.message||'Unable to save video.',true);}finally{setBusy(false);$('file').value='';}
   });
   function saveClock(){try{LT.write(LT.keys.clock,{format:$('format').value,seconds:$('seconds').checked});status('');}catch(e){status('Could not save settings.',true);}}
@@ -53,5 +60,5 @@
   $('reset').addEventListener('click',async()=>{
     if(busy)return;try{await commit(LT.builtIn);refresh();status('Original wallpaper restored.');}catch(e){status(e.message,true);}
   });
-  window.addEventListener('storage',e=>{if(!busy&&(e.key===LT.keys.clock||e.key===LT.keys.openNew||e.key===LT.keys.wallpaper||e.key===null))refresh();});refresh();
+  window.addEventListener('storage',e=>{if(e.key===LT.keys.clock||e.key===LT.keys.openNew||e.key===LT.keys.wallpaper||e.key===null)refresh();});refresh();
 })();
