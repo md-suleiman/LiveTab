@@ -39,8 +39,9 @@
   function captureStill(){
     if(!ctx||video.readyState<2||!video.videoWidth||!video.videoHeight)return;
     try{
-      const scale=Math.min(1,1920/video.videoWidth);
-      const width=Math.round(video.videoWidth*scale),height=Math.round(video.videoHeight*scale);
+      const scale=Math.min(1,1920/video.videoWidth,1920/video.videoHeight);
+      const width=Math.max(1,Math.round(video.videoWidth*scale));
+      const height=Math.max(1,Math.round(video.videoHeight*scale));
       if(still.width!==width||still.height!==height){still.width=width;still.height=height;}
       ctx.drawImage(video,0,0,width,height);
       still.classList.add('ready');
@@ -74,7 +75,13 @@
       if(active!==false||!still.classList.contains('ready'))captureStill();
       video.pause();video.classList.remove('ready');
     }else if(loaded&&video.src){
-      video.play().then(revealVideo).catch(()=>{if(canAnimate()&&video.readyState>=2&&!still.classList.contains('ready'))video.classList.add('ready');});
+      const g=generation;
+      if (video.paused) video.play().then(()=>{
+        if (g===generation) revealVideo();
+      }).catch(()=>{
+        if (g===generation && canAnimate() && video.readyState>=2 &&
+            !still.classList.contains('ready')) video.classList.add('ready');
+      });
       revealVideo();
     }
     active=next;
@@ -86,14 +93,32 @@
   video.addEventListener('canplay',syncPlayback);
   video.addEventListener('playing',revealVideo);
   function showFallback() {
+    loaded=false;
     cancelReveal();
     video.classList.remove('ready');
     if (!LT.poster(LT.wallpaper())) showPoster(LT.builtIn);
   }
-  video.addEventListener('error',showFallback);
+  video.addEventListener('error',()=>{ if (video.error) showFallback(); });
   document.addEventListener('visibilitychange',syncPlayback);
   window.addEventListener('pageshow',syncPlayback);
-  window.addEventListener('pagehide',()=>{captureStill();cancelReveal();video.pause();video.classList.remove('ready');active=false;});
+  function releaseSource() {
+    loaded=false;
+    cancelReveal();
+    video.pause();
+    video.classList.remove('ready');
+    video.removeAttribute('src');
+    video.load();
+    if (objectURL) { URL.revokeObjectURL(objectURL); objectURL=null; }
+  }
+  window.addEventListener('pagehide',e=>{
+    active=false;
+    if (e.persisted) {
+      captureStill();cancelReveal();video.pause();video.classList.remove('ready');
+    } else {
+      generation++;
+      releaseSource();
+    }
+  });
   // Chrome window focus events handle Alt+Tab without pausing when the
   // user simply focuses the browser's own address bar. No new permission.
   let refreshWindow=()=>{};
@@ -136,9 +161,9 @@
   }
   async function load(w){
     const g=++generation;
-    cancelReveal();loaded=false;video.pause();video.classList.remove('ready');still.classList.remove('ready');still.width=1;still.height=1;
-    showPoster(w);video.removeAttribute('src');video.load();
-    if(objectURL){URL.revokeObjectURL(objectURL);objectURL=null;}
+    releaseSource();
+    still.classList.remove('ready');still.width=1;still.height=1;
+    showPoster(w);
     try{
       let source;
       if(w.kind==='builtin')source='assets/wallpaper.mp4';
@@ -150,7 +175,7 @@
       }
       if(g!==generation)return;
       video.src=source;loaded=true;syncPlayback();
-    }catch(e){if(g===generation)showFallback();console.warn('LiveTab wallpaper:',e.message);}
+    }catch{if(g===generation)showFallback();}
   }
   window.addEventListener('storage',e=>{if(e.key===LT.keys.wallpaper||e.key===null)load(LT.wallpaper());});
   load(LT.wallpaper());

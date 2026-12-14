@@ -4,7 +4,7 @@ LiveTab has no account system, analytics, advertising or developer-operated back
 
 ## In your Chrome profile
 
-LiveTab starts with no shortcuts or groups. It stores shortcut IDs, names, URLs, order, group membership, opening behavior, clock preferences and wallpaper settings in `localStorage`. Wallpaper settings can include a video URL, a file name and a small JPEG preview. Uploaded videos and downloaded remote videos live in IndexedDB. Open LiveTab tabs in the same profile share these changes. LiveTab does not send them to Chrome Sync.
+LiveTab starts with no shortcuts or groups. It stores shortcut IDs, names, URLs, order, group membership, opening behavior, clock preferences and wallpaper settings in `localStorage`. Wallpaper settings can include a video URL, a file name and a small JPEG preview. Uploaded videos and downloaded remote videos live in IndexedDB. A temporary random ID in local storage coordinates wallpaper changes across options windows. Open LiveTab tabs in the same profile share these changes. LiveTab does not send them to Chrome Sync.
 
 Deleting a shortcut removes its shelf entry. A cached icon may remain after deletion. Replacing a locally saved wallpaper schedules the previous video for deletion. **Restore original wallpaper** affects the background only. Uninstalling LiveTab can remove its local data.
 
@@ -20,7 +20,7 @@ LiveTab keeps up to 256 icon entries in Cache Storage, keyed by site origin and 
 | Display a recognized service | LiveTab can request a fixed artwork URL from the service or its image host. It selects the service locally, including when several products share a domain. |
 | Find a site icon | LiveTab can request the site’s HTTPS homepage, same-origin web app manifest and icon files. If needed, it can check Chrome’s local favicon cache using the full shortcut URL and send the hostname to Google’s favicon service. External icon lookups omit the saved path, query and fragment. |
 | Submit a text search | Chrome sends the query to your configured search provider. Entering an address or opening a shortcut navigates directly to the destination. |
-| Set a remote wallpaper | The extension requests the video URL from its host. If it cannot cache the download, new tabs stream from that host. Uploading a local file avoids contacting a video host. |
+| Set a remote wallpaper | The extension requests the video URL from its host. LiveTab limits its local copy to 32 MiB. Larger videos and videos that only allow playback stream from the host. Uploading a local file avoids contacting a video host. |
 
 Icon discovery skips external lookups for IP literals, single-label hosts and common local suffixes such as `.local` and `.internal`. This check uses the hostname, so a private site with a public-looking domain can still trigger requests.
 

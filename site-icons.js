@@ -61,7 +61,8 @@ const LTIcons = (() => {
   }
   artwork.set('cyberchef',['https://gchq.github.io/CyberChef/images/cyberchef-128x128.png']);
   function publicHost(host) {
-    return host.includes('.') && !host.includes(':') && !/^(?:\d+\.){3}\d+$|\.(?:local|internal|lan|test|invalid|localhost|onion|home|corp|arpa)$/i.test(host.replace(/\.$/,''));
+    host=host.replace(/\.$/,'');
+    return host.includes('.') && !host.includes(':') && !/^(?:\d+\.){3}\d+$|\.(?:local|internal|lan|test|invalid|localhost|onion|home|corp|arpa)$/i.test(host);
   }
   function fetchImage(src,ms=3500,cors=false) {
     return new Promise((resolve,reject)=>{
@@ -99,7 +100,10 @@ const LTIcons = (() => {
   }
   async function nativeIcon(url) {
     try {
-      defaultIcon ||= nativeImage('https://livetab.invalid/').then(fingerprint);
+      defaultIcon ||= nativeImage('https://livetab.invalid/').then(fingerprint).catch(err=>{
+        defaultIcon=null;
+        throw err;
+      });
       const [img,placeholder]=await Promise.all([nativeImage(url),defaultIcon]);
       if (fingerprint(img)!==placeholder) return {img,src:img.src,kind:'native'};
     } catch { /* Chrome may not have a cached icon for this address. */ }
@@ -281,6 +285,9 @@ const LTIcons = (() => {
       const shared=await cachedImage(saved);
       if (shared) return shared;
     }
+    // Prefer the latest successful entry even when its URL is temporarily
+    // unreachable. A waiting tab must not overwrite it with an older result.
+    if (saved?.src) prior=saved;
     const icon=await discover(u,brand);
     const score=quality(icon);
     const downgrade=prior?.src && ((prior.official && icon?.kind!=='official') ||
@@ -305,17 +312,22 @@ const LTIcons = (() => {
     }
     return {...icon,...display};
   }
-  async function get(u,brand,key) {
+  async function get(u,brand,key,item) {
     const store=await disk;
     const prior=await metadataFor(store,key);
     if (prior?.miss && prior.until>Date.now()) return null;
     const oldImage=await cachedImage(prior);
-    if (oldImage && prior.until>Date.now()) return oldImage;
+    if (oldImage && prior.until>Date.now()) {
+      item.until=prior.until;
+      return oldImage;
+    }
     const pending=schedule(()=>navigator.locks.request(namespace+':'+key,
       ()=>refresh(store,key,u,brand,prior,oldImage)));
     if (!oldImage) return pending;
     pending.then(icon=>{
-      if (icon && cache.has(key)) cache.get(key).promise=Promise.resolve(icon);
+      if (cache.get(key)!==item) return;
+      if (icon) item.promise=Promise.resolve(icon);
+      item.until=Date.now()+(icon && icon!==oldImage && quality(icon)>=48?week:retry);
     }).catch(()=>{});
     return oldImage;
   }
@@ -326,8 +338,9 @@ const LTIcons = (() => {
     if (hit && hit.until>Date.now()) return hit.promise;
     if (cache.size>=256) cache.delete(cache.keys().next().value);
     const item={until:Date.now()+week};
-    item.promise=get(u,brand,key).catch(()=>null).then(icon=>{
+    item.promise=get(u,brand,key,item).catch(()=>null).then(icon=>{
       if (!icon) item.until=Date.now()+30000;
+      else if (quality(icon)<48) item.until=Math.min(item.until,Date.now()+retry);
       return icon;
     });
     cache.set(key,item);

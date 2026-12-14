@@ -3,22 +3,28 @@
 // Existing flat records keep their IDs and storage key. A folder owns its children.
 const Bookmarks = (() => {
   const isFolder = item => Array.isArray(item?.children);
-  function read() {
-    const raw = localStorage.getItem(LT.keys.links);
-    const entries = raw === null ? [] : JSON.parse(raw);
+  function validateCollection(entries) {
     const ids = new Set();
     function validate(item, inFolder) {
-      if (!item || typeof item.id !== 'string' || !item.id || ids.has(item.id) || typeof item.name !== 'string') return false;
+      if (!item || typeof item.id !== 'string' || !item.id.trim() || ids.has(item.id) ||
+          typeof item.name !== 'string' || !item.name.trim()) return false;
       ids.add(item.id);
-      if (isFolder(item)) return !inFolder && item.children.every(child => validate(child, true));
+      if ('children' in item) {
+        return !inFolder && !('url' in item) && isFolder(item) && item.children.length>0 &&
+          item.children.every(child => validate(child, true));
+      }
       if (typeof item.url !== 'string' || !/^https?:\/\//i.test(item.url)) return false;
       try {
-        const url=new URL(item.url);
-        return !!url.hostname && !url.username && !url.password;
+        LT.webURL(item.url);
+        return true;
       } catch { return false; }
     }
     if (!Array.isArray(entries) || !entries.every(item => validate(item, false))) throw Error('Unreadable shortcuts');
     return entries;
+  }
+  function read() {
+    const raw=localStorage.getItem(LT.keys.links);
+    return raw===null ? [] : validateCollection(JSON.parse(raw));
   }
   function locate(entries, id) {
     for (const list of [entries, ...entries.filter(isFolder).map(folder => folder.children)]) {
@@ -57,6 +63,7 @@ const Bookmarks = (() => {
       if (expected !== undefined && before !== expected) throw Error('Shortcuts changed in another tab. Please try again.');
       operation(entries);
       const next = entries.filter(item => !isFolder(item) || item.children.length);
+      validateCollection(next);
       if (JSON.stringify(next) !== before) LT.write(LT.keys.links, next);
       return next;
     });

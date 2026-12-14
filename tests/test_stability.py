@@ -1,6 +1,7 @@
 """Browser regression tests. See CONTRIBUTING.md for setup and commands."""
 
 import io
+import json
 import math
 import os
 import re
@@ -57,7 +58,8 @@ class LiveTab(unittest.TestCase):
         profile = tempfile.TemporaryDirectory()
         cls.addClassCleanup(profile.cleanup)
         cls.ctx = pw.chromium.launch_persistent_context(
-            profile.name, channel="chromium", headless=True,
+            profile.name, channel="chromium", headless=os.getenv("LIVETAB_HEADED") != "1",
+            device_scale_factor=float(os.getenv("LIVETAB_SCALE", "1")),
             viewport={"width": 1240, "height": 820},
             args=[f"--load-extension={ROOT}", f"--disable-extensions-except={ROOT}"],
         )
@@ -500,6 +502,81 @@ class LiveTab(unittest.TestCase):
         self.assertEqual(self.saved(), links())
         self.assertEqual(p.evaluate("saves"), 2)
 
+    def test_press_held_across_commit(self):
+        p = self.page
+        for mode in ("left", "middle", "cross", "failure"):
+            with self.subTest(mode=mode):
+                self.seed(links())
+                p.evaluate("""()=>new Promise(ready=>navigator.locks.request(
+                    'livetab.links',()=>new Promise(done=>{window.unlock=done;ready()})))""")
+                self.start("0")
+                p.mouse.move(*self.point("8"), steps=6)
+                p.mouse.up()
+                expect(p.locator(".committed")).to_have_count(1)
+                p.mouse.move(*self.point("3"))
+                button = "middle" if mode == "middle" else "left"
+                p.mouse.down(button=button)
+                if mode == "failure":
+                    p.evaluate("()=>{Storage.prototype.setItem=()=>{throw Error('Full')}}")
+                if mode in ("cross", "failure"):
+                    p.evaluate("unlock()")
+                    self.quiet()
+                p.mouse.up(button=button)
+                if mode in ("left", "middle"):
+                    p.evaluate("unlock()")
+                self.quiet()
+                self.assertEqual(p.evaluate("saves"), 0 if mode == "failure" else 1)
+                # A stationary non-participant remains available during settling.
+                self.tile("3").click()
+                p.wait_for_url(DEST+"3")
+                self.assertEqual(self.visits, [DEST+"3"])
+                self.visits.clear()
+                p.goto(self.base+"newtab.html", wait_until="domcontentloaded")
+
+    def test_pressed_scroll_and_layout(self):
+        p = self.page
+        for cause in ("wheel", "round-trip", "layout", "replace"):
+            with self.subTest(cause=cause):
+                self.seed(links())
+                self.start("3")
+                if cause == "wheel":
+                    p.mouse.wheel(0, 12)
+                    p.wait_for_timeout(90)
+                if cause == "round-trip":
+                    for pos in (18, 0):
+                        p.locator("#scroll").evaluate("(e,x)=>e.scrollLeft=x", pos)
+                        p.wait_for_timeout(45)
+                if cause == "layout":
+                    p.locator("#grid").evaluate("e=>e.style.transform='translateX(13px)'")
+                if cause == "replace":
+                    self.tile("3").evaluate("e=>e.replaceWith(e.cloneNode(true))")
+                p.mouse.up()
+                self.quiet()
+                self.assertEqual(self.saved(), links())
+
+    def test_short_pickup_during_flight(self):
+        p = self.page
+        self.start("10")
+        p.mouse.move(*self.point("0"))
+        p.mouse.up()
+        self.quiet()
+        saved = self.saved()
+        # Stop a returning tile between slots, above another bookmark.
+        pos = self.tile("0").evaluate("""e=>{
+          const a=e.getAnimations().find(a=>a.effect.getKeyframes()[0].transform);
+          a.pause();a.currentTime=29;
+          const r=e.getBoundingClientRect();
+          const x=r.left+r.width/2,y=r.top+r.height*.38;
+          return [x,y,document.elementFromPoint(x,y).closest('.tile')?.dataset.id];
+        }""")
+        self.assertEqual(pos[2], "0")
+        p.mouse.move(*pos[:2])
+        p.mouse.down()
+        p.mouse.move(pos[0]+3, pos[1])
+        p.mouse.up()
+        self.quiet()
+        self.assertEqual(self.saved(), saved)
+
     def test_click_during_settle(self):
         p = self.page
         self.start("0")
@@ -518,6 +595,8 @@ class LiveTab(unittest.TestCase):
         self.assertTrue(pos[2])
         self.assertEqual(self.visits, [])
         p.mouse.click(*pos[:2])
+        self.quiet()
+        self.tile("0").click()
         p.wait_for_url(DEST+"0")
         self.assertEqual(self.visits, [DEST+"0"])
 
@@ -532,13 +611,15 @@ class LiveTab(unittest.TestCase):
             e.dispatchEvent(new MouseEvent('click',{detail,bubbles:true,cancelable:true}));
             e.dispatchEvent(new PointerEvent('click',{detail,pointerId:1,pointerType:'mouse',
               bubbles:true,cancelable:true}));
+            e.dispatchEvent(new PointerEvent('auxclick',{detail,pointerId:1,pointerType:'mouse',
+              button:1,bubbles:true,cancelable:true}));
           }
           e.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));
         }""")
         self.quiet()
-        # Interrupt the normal click after a real down/up, then replay a
-        # delayed click. It must not consume an abandoned release.
-        p.evaluate("""window.addEventListener('click',e=>{
+        # Interrupt the release itself. Chrome still dispatches a trusted
+        # click. Neither that click nor a later replay can authorize a visit.
+        p.evaluate("""window.addEventListener('pointerup',e=>{
           e.preventDefault(); e.stopImmediatePropagation();
         },{capture:true,once:true})""")
         self.tile("1").click()
@@ -739,6 +820,134 @@ class LiveTab(unittest.TestCase):
         options.locator("#seconds").check()
         expect(p.locator("#clock-period")).to_be_hidden()
         expect(p.locator("#clock-digits")).to_have_text(re.compile(r"^\d\d:\d\d:\d\d$"))
+        self.assertEqual(self.saved(), links())
+
+    def test_corrupt_storage_and_recovery(self):
+        p = self.page
+        original = links()
+        pair = dict(id="pair", name="Pair", children=original[:2])
+        bad = ["{invalid", "null", "{}", "false", json.dumps([pair, original[0]]),
+               json.dumps([dict(id="outer", name="Outer", children=[pair])]),
+               json.dumps([dict(original[0], children=[])]),
+               json.dumps([dict(original[0], url="javascript:void(0)")]),
+               json.dumps([dict(original[0], name=" ")])]
+        for value in bad:
+            with self.subTest(sample=value[:15]):
+                p.evaluate("v=>localStorage.setItem('livetab.links',v)", value)
+                p.reload(wait_until="domcontentloaded")
+                expect(p.locator("#notice")).to_be_visible()
+                p.locator(".add").click()
+                p.locator("#name").fill("Example")
+                p.locator("#url").fill("example.org")
+                p.locator(".primary").click()
+                expect(p.locator("#error")).to_be_visible()
+                self.assertEqual(p.evaluate("localStorage.getItem('livetab.links')"), value)
+                p.locator("#cancel").click()
+        self.seed(original)
+        # A malformed in-memory edit must fail before storage is touched.
+        self.assertTrue(p.evaluate("""async()=>{
+          try { await Bookmarks.change(list=>list.push(list[0])); }
+          catch { return true; }
+          return false;
+        }"""))
+        self.assertEqual(self.saved(), original)
+        self.assertEqual(p.evaluate("saves"), 0)
+        self.quiet()
+
+    def test_wallpaper_ownership_and_limits(self):
+        video = (ROOT / "assets" / "wallpaper.mp4").read_bytes()
+        started = threading.Event()
+        resume = threading.Event()
+        requests = []
+
+        class Media(BaseHTTPRequestHandler):
+            def do_GET(self):
+                dest = self.headers.get("Sec-Fetch-Dest")
+                requests.append((self.path, dest))
+                if self.path == "/slow":
+                    started.set()
+                    resume.wait(10)
+                invalid = self.path == "/invalid"
+                body = b"not a movie" if invalid else video
+                self.send_response(200)
+                self.send_header("Access-Control-Allow-Origin", "*")
+                self.send_header("Content-Type", "video/mp4")
+                stream = self.path == "/unknown" and dest != "video"
+                if not stream:
+                    large = self.path == "/large" and dest != "video"
+                    self.send_header("Content-Length", str(64*1024*1024 if large else len(body)))
+                self.end_headers()
+                try:
+                    if stream:
+                        for _ in range(544):
+                            self.wfile.write(b"x"*65536)
+                    else:
+                        self.wfile.write(body)
+                except OSError:
+                    pass  # Expected cancellation at the size limit or on a newer selection.
+
+            def log_message(self, *args):
+                pass
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Media)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        self.addCleanup(resume.set)
+        root = f"http://127.0.0.1:{server.server_port}"
+        a, b = self.ctx.new_page(), self.ctx.new_page()
+        for page in (a, b):
+            page.on("pageerror", lambda e: self.errors.append(str(e)))
+            page.goto(self.base+"options.html")
+        self.page.evaluate("""()=>{
+          window.revoked=[];
+          const release=URL.revokeObjectURL;
+          URL.revokeObjectURL=url=>{revoked.push(url);release(url)};
+        }""")
+
+        def apply(page, path):
+            page.bring_to_front()
+            page.locator("#video-url").fill(root+path)
+            page.locator("#apply").click()
+
+        def stored():
+            return a.evaluate("localStorage.getItem('livetab.wallpaper')")
+
+        apply(a, "/slow")
+        self.assertTrue(started.wait(5))
+        apply(b, "/good")
+        expect(b.locator("#status")).to_have_text("Wallpaper saved.", timeout=15000)
+        expect(self.page.locator("#wallpaper")).to_have_attribute("src", re.compile("^blob:"))
+        blob_url = self.page.locator("#wallpaper").get_attribute("src")
+        resume.set()
+        a.wait_for_timeout(400)
+        good = stored()
+        self.assertEqual(json.loads(good)["url"], root+"/good")
+        self.assertEqual(sum(path == "/good" for path, _ in requests), 1)
+        apply(a, "/invalid")
+        expect(a.locator("#status.error")).to_be_visible()
+        self.assertEqual(stored(), good)
+        self.assertEqual(a.locator("#video-url").input_value(), root+"/invalid")
+        # Even a failed newer selection must supersede an older pending one.
+        started.clear()
+        resume.clear()
+        apply(b, "/slow")
+        self.assertTrue(started.wait(5))
+        apply(b, "/invalid")
+        expect(b.locator("#status.error")).to_be_visible()
+        resume.set()
+        b.wait_for_timeout(250)
+        self.assertEqual(stored(), good)
+        for path in ("/large", "/unknown"):
+            apply(a, path)
+            expect(a.locator("#status")).to_contain_text("streamed", timeout=20000)
+            self.assertEqual(json.loads(stored())["kind"], "url")
+            self.assertEqual(json.loads(stored())["url"], root+path)
+        self.assertIn(blob_url, self.page.evaluate("revoked"))
+        a.locator("#reset").click()
+        expect(a.locator("#status")).to_have_text("Original wallpaper restored.")
+        expect(self.page.locator("#wallpaper")).to_have_attribute("src", "assets/wallpaper.mp4")
+        self.assertIsNone(a.evaluate("id=>LT.getBlob(id)", json.loads(good)["id"]))
         self.assertEqual(self.saved(), links())
 
     def test_wallpaper_validation(self):

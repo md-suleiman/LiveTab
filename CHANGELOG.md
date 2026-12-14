@@ -2,6 +2,15 @@
 
 ## Current release
 
+- Open a shortcut only on a matched, stationary pointer release or an explicit keyboard command. Ignore replayed clicks, presses during a save and clicks that began on a moving tile.
+- Cancel a drop back inside the original tile even when it was picked up in midair. Other tiles remain available as soon as the save finishes.
+- Validate the full shortcut collection before writing. Preserve unreadable data and report the problem.
+- Limit remote wallpaper caching to 32 MiB, validate video tracks and cancel superseded loads across options windows. Retain the last saved wallpaper on failure.
+- Keep an older icon refresh from taking over a newer cache entry.
+- Build the runtime ZIP in GitHub Actions and exercise it with browser, storage, media and seeded gesture tests.
+
+## Earlier preview fixes
+
 - Shortcuts open through a checked mouse gesture, keyboard command or focused accessibility action. Tiles and previews have no browser link destination.
 - Track brief movements between frames, including a drag that comes back to the starting point. Interrupted gestures discard their permission to open a shortcut.
 - Show both logos beside a small swap arrow. Dim the source, keep insertion lines inside the shelf and align the landing animation with the lifted logo.

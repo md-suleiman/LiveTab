@@ -275,7 +275,8 @@ const Shelf = (() => {
   // Called only after an input gesture is authorized. Recheck the live
   // record under its stable ID so a detached or stale tile can't navigate.
   function activate(node, event, keyboard=false) {
-    if (node.parentNode!==grid && node.parentNode!==inside) return;
+    if (!event.isTrusted || event.type!==(keyboard?'keydown':'pointerup') ||
+        (node.parentNode!==grid && node.parentNode!==inside)) return;
     if (node.classList.contains('add')) {
       if (!event.button) { closeFolder(); edit({kind:'link'}); }
       return;
@@ -294,7 +295,9 @@ const Shelf = (() => {
       return;
     }
     try {
-      const {item}=Bookmarks.locate(Bookmarks.read(),id);
+      const current=Bookmarks.read();
+      if (JSON.stringify(current)!==JSON.stringify(entries)) return refresh();
+      const {item}=Bookmarks.locate(current,id);
       if (item.url!==artwork.get(node) || Bookmarks.isFolder(item)) return refresh();
       const url=new URL(item.url);
       if (!['https:','http:'].includes(url.protocol) || url.username || url.password) return;

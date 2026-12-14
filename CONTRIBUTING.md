@@ -24,3 +24,7 @@ python -B tests/test_stability.py -v
 The suite loads LiveTab into a fresh temporary Chromium profile. It creates 48 synthetic shortcuts and serves click destinations on a temporary loopback port. It never opens your normal Chrome profile. Set the environment variable `LIVETAB_EXTENSION` to an extracted release directory to check the packaged build instead.
 
 The tests sample tile rectangles on animation frames, check actual navigation requests and use browser mouse input to swap, insert, group and cancel. They also simulate missing events, capture failure and unavailable storage. Pillow checks screenshot pixels for the target, lifted icon and group thumbnails. The suite also measures the first frames of the landing animation. Tests and their dependencies stay out of the release ZIP.
+
+Run `python -B tests/stress.py` for seeded mouse input with 60 synthetic links and three groups. The test prints the seed and failing case for replay. Set `LIVETAB_COUNT` for the number of paths, `LIVETAB_SEED` for the random seed, `LIVETAB_SCALE` for the device scale factor and `LIVETAB_HEADED=1` to see the browser. Frame timing can vary by machine.
+
+Run `python tools/package.py` to validate the manifest and referenced files and create `build/LiveTab.zip` from the runtime allowlist. GitHub Actions checks JavaScript syntax and runs both suites against an extracted copy on Windows.
