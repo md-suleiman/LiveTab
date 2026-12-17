@@ -6,9 +6,9 @@ A little motion behind your everyday tabs.
 
 ![Chrome extension](https://img.shields.io/badge/Chrome-extension-3867A6) ![Manifest V3](https://img.shields.io/badge/Manifest-V3-39584D)
 
-LiveTab opens each new tab with a looping wallpaper, the local time and a two-row shelf of shortcuts. Search with Chrome’s default provider, type an address or open a saved site. New installations start with an empty shelf.
+LiveTab opens each new tab with a soft sweep of light across a graphite wall, the local time and a two-row shelf of shortcuts. Search with Chrome’s default provider, type an address or open a saved site. New installations start with an empty shelf.
 
-![LiveTab running in Chromium with the default wallpaper, clock, search field and empty shortcut shelf](docs/screenshots/new-tab.png)
+![LiveTab’s graphite wallpaper with the clock, search field and empty shortcut shelf](docs/screenshots/new-tab.png)
 
 ## Install in Chrome
 
@@ -17,7 +17,7 @@ LiveTab opens each new tab with a looping wallpaper, the local time and a two-ro
 3. Choose **Load unpacked** and select the folder containing `manifest.json`.
 4. Open a new tab and accept Chrome’s change prompt if shown. If another extension controls the new tab, disable that extension first.
 
-**Updating an existing installation?** Keep the same Chrome profile and folder. Replace the extension files in place, click **Reload** on the LiveTab card in `chrome://extensions`, then open a fresh tab. Removing the extension can erase its local data.
+**Updating an existing installation?** Keep the same Chrome profile and folder. The default wallpaper changes to graphite. Your custom wallpaper, shortcuts and preferences stay in your profile. Replace the extension files in place, click **Reload** on the LiveTab card in `chrome://extensions`, then open a fresh tab. Removing the extension can erase its local data.
 
 ## Make it yours
 
@@ -35,7 +35,7 @@ LiveTab opens each new tab with a looping wallpaper, the local time and a two-ro
 
 The shelf stays still while you aim. The original shortcut dims so you can see where you started. Release to move the tiles. A quick center drop can swap whole groups on the shelf. Moving between the shelf and an open group always inserts the shortcut. Groups stay one level deep. You can pick up a moving tile again. To open it, click once it has settled.
 
-Open **LiveTab → Details → Extension options** in `chrome://extensions`. Upload a playable video for offline use, or paste a direct video URL. LiveTab can save remote videos up to 32 MiB locally. Larger videos and playback-only links stream from the host. A new selection supersedes any earlier load, including one started in another options window. **Restore original wallpaper** changes only the background. Enable **Open bookmarks in a new tab** to make that your usual click behavior.
+Open **LiveTab → Details → Extension options** in `chrome://extensions`. Upload a playable video for offline use, or paste a direct video URL. LiveTab can save remote videos up to 32 MiB locally. Larger videos and playback-only links stream from the host. A new selection supersedes any earlier load, including one started in another options window. **Restore original wallpaper** brings back the graphite wall and keeps your other settings. Enable **Open bookmarks in a new tab** to make that your usual click behavior.
 
 <details>
 <summary>Wallpaper and clock settings</summary>

@@ -2,6 +2,7 @@
 
 ## Current release
 
+- Set the default wallpaper to a graphite wall with a slow sweep of light. The matching still appears while the video loads. Uploaded videos and custom URLs keep their existing settings.
 - Open a shortcut only on a matched, stationary pointer release or an explicit keyboard command. Ignore replayed clicks, presses during a save and clicks that began on a moving tile.
 - Cancel a drop back inside the original tile even when it was picked up in midair. Other tiles remain available as soon as the save finishes.
 - Validate the full shortcut collection before writing. Preserve unreadable data and report the problem.

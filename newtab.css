@@ -1,8 +1,8 @@
 /* LiveTab: compact, transparent shortcuts and a permanent still-image layer. */
-:root{color-scheme:dark;background:#101b2b url('assets/wallpaper.jpg') center center/cover no-repeat fixed;font-family:'Segoe UI',Arial,sans-serif;color:#fff;--cell:clamp(86px,7.9vw,108px);--gap:clamp(8px,1vw,14px);--row:var(--cell);--hover:72px;--logo:42px}
+:root{color-scheme:dark;background:#202122 url('assets/wallpaper.jpg') center center/cover no-repeat fixed;font-family:'Segoe UI',Arial,sans-serif;color:#fff;--cell:clamp(86px,7.9vw,108px);--gap:clamp(8px,1vw,14px);--row:var(--cell);--hover:72px;--logo:42px}
 *{box-sizing:border-box}html,body{margin:0;min-height:100%;width:100%}body{min-height:100vh;overflow-x:hidden}button,input{font:inherit}button{cursor:pointer;color:inherit}button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid #8ab4f8;outline-offset:3px}[hidden]{display:none!important}
 #poster,#wallpaper,#still{position:fixed;inset:0;width:100%;height:100%;pointer-events:none}
-#poster{z-index:0;background-color:#101b2b;background-position:center;background-size:cover;background-repeat:no-repeat}
+#poster{z-index:0;background-color:#202122;background-position:center;background-size:cover;background-repeat:no-repeat}
 #wallpaper,#still{object-fit:cover;object-position:center;visibility:hidden}
 #wallpaper{z-index:1}#wallpaper.ready{visibility:visible}#still{z-index:2}#still.ready{visibility:visible}
 main{position:relative;z-index:3;width:100%;display:flex;flex-direction:column;align-items:center;padding:clamp(32px,12.1vh,105px) 16px 24px}
